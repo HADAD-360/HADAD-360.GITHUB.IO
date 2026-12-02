@@ -1393,18 +1393,67 @@ function initPwaAndServiceWorker() {
       .catch(() => {});
   }
 
+  const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  const installBtns = [$("install-pwa-btn"), $("header-install-btn")].filter(Boolean);
+
+  if (isStandalone) {
+    installBtns.forEach((b) => b.classList.add("is-installed"));
+  }
+
+  const triggerPwaInstall = async () => {
+    if (deferredPwaPrompt) {
+      deferredPwaPrompt.prompt();
+      const choice = await deferredPwaPrompt.userChoice;
+      if (choice?.outcome === "accepted") {
+        installBtns.forEach((b) => b.classList.add("is-installed"));
+        showToast("✅ האפליקציה הותקנה למסך הבית!", "success");
+      }
+      deferredPwaPrompt = null;
+      return;
+    }
+
+    const ua = navigator.userAgent || "";
+    const isIOS = /iPhone|iPad|iPod/i.test(ua);
+    const isAndroid = /Android/i.test(ua);
+    const body = $("pwa-install-guide-body");
+    if (body) {
+      if (isIOS) {
+        body.innerHTML = `
+          <p style="margin-top:0;"><strong>להתקנה באייפון / אייפד (Safari):</strong></p>
+          <ol style="padding-right:20px;margin:0;">
+            <li>לחץ על כפתור ה<strong>שיתוף</strong> (ריבוע עם חץ למעלה) בתחתית המסך.</li>
+            <li>גלול למטה ובחר <strong>"הוסף למסך הבית" (Add to Home Screen)</strong>.</li>
+            <li>לחץ <strong>"הוסף"</strong> — האייקון של אבי חדד יופיע כאפליקציה על המסך.</li>
+          </ol>`;
+      } else if (isAndroid) {
+        body.innerHTML = `
+          <p style="margin-top:0;"><strong>להתקנה באנדרואיד (Chrome):</strong></p>
+          <ol style="padding-right:20px;margin:0;">
+            <li>לחץ על תפריט <strong>3 הנקודות (⋮)</strong> בפינה העליונה של הדפדפן.</li>
+            <li>בחר <strong>"התקן אפליקציה" (Install app)</strong> או <strong>"הוסף למסך הבית"</strong>.</li>
+            <li>אשר <strong>"התקן"</strong> — והאתר ייפתח כאפליקציה מלאה.</li>
+          </ol>`;
+      } else {
+        body.innerHTML = `
+          <p style="margin-top:0;"><strong>להתקנה כאפליקציה במחשב:</strong></p>
+          <p style="margin:0;">בדפדפן <strong>Chrome</strong> או <strong>Edge</strong>, לחץ על אייקון ההתקנה שבצד שורת הכתובת למעלה (או בתפריט ⋮ ← שמירה ושיתוף ← התקן אפליקציה).</p>`;
+      }
+    }
+    openModal("pwa-install-modal");
+  };
+
+  installBtns.forEach((b) => { b.onclick = triggerPwaInstall; });
+
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredPwaPrompt = e;
-    const btn = $("install-pwa-btn");
-    btn.classList.add("visible");
-    btn.onclick = async () => {
-      if (!deferredPwaPrompt) return;
-      deferredPwaPrompt.prompt();
-      await deferredPwaPrompt.userChoice;
-      deferredPwaPrompt = null;
-      btn.classList.remove("visible");
-    };
+    installBtns.forEach((b) => b.classList.remove("is-installed"));
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredPwaPrompt = null;
+    installBtns.forEach((b) => b.classList.add("is-installed"));
+    showToast("✅ האפליקציה הותקנה בהצלחה!", "success");
   });
 }
 
@@ -1448,6 +1497,17 @@ function setupEventListeners() {
   if ($("hero-showcase")) {
     $("hero-showcase").addEventListener("mouseenter", () => { state.heroPaused = true; });
     $("hero-showcase").addEventListener("mouseleave", () => { state.heroPaused = false; });
+    let swipeStartX = 0;
+    $("hero-showcase").addEventListener("touchstart", (e) => {
+      swipeStartX = e.touches[0].clientX;
+    }, { passive: true });
+    $("hero-showcase").addEventListener("touchend", (e) => {
+      const dx = e.changedTouches[0].clientX - swipeStartX;
+      if (Math.abs(dx) > 45) {
+        renderHeroSlide(state.heroSlideIndex + (dx > 0 ? -1 : 1));
+        restartHeroAutoplay();
+      }
+    }, { passive: true });
   }
 
   // Lightbox
@@ -1468,6 +1528,7 @@ function setupEventListeners() {
       closeLightbox();
       closeModal("admin-login-modal");
       closeModal("admin-studio-modal");
+      closeModal("pwa-install-modal");
     }
     if ($("lightbox").classList.contains("open")) {
       if (e.key === "ArrowRight") $("lightbox-prev").click();
