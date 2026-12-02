@@ -13,14 +13,14 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg">
-  <link rel="apple-touch-icon" href="./assets/icon.png">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.png">
 
   <!-- Open Graph / WhatsApp Preview -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="אבי חדד – שיפוצים, השבחה ואחזקת מבנים">
   <meta property="og:description" content="עבודות גבס, צבע, אינסטלציה, השבחה ואחזקת מבנים, דקים וגדרות. מקצועיות, אמינות, תוצאה. חייגו 053-2120390.">
-  <meta property="og:image" content="./assets/images/work-deck.jpg">
+  <meta property="og:image" content="./work-deck.jpg">
   <meta property="og:locale" content="he_IL">
 
   <!-- Fast Preconnects (Fonts + Firebase) -->
@@ -33,7 +33,7 @@
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js">
 
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./css/styles.css">
+  <link rel="stylesheet" href="./styles.css">
 
   <script type="application/ld+json">
   {
@@ -71,7 +71,7 @@
   <header class="site-header" id="site-header">
     <div class="container header-inner">
       <a href="#top" class="brand-logo" aria-label="אבי חדד שיפוצים - דף הבית">
-        <img src="./assets/icon.svg" alt="" class="brand-mark" width="46" height="46">
+        <img src="./icon.svg" alt="" class="brand-mark" width="46" height="46">
         <div class="brand-text">
           <span class="brand-title"><span id="brand-first">אבי</span> <span id="brand-last" class="gold-accent">חדד</span></span>
           <span class="brand-sub" id="brand-subtitle">שיפוצים, השבחה ואחזקת מבנים</span>
@@ -126,9 +126,20 @@
         </div>
 
         <div>
-          <div class="hero-card">
-            <img id="hero-featured-img" src="./assets/images/work-deck.jpg" alt="עבודת שיפוץ ודק עץ של אבי חדד" loading="eager">
-            <div class="hero-card-caption" id="hero-featured-caption">בניית דק עץ מותאם אישית סביב עץ קיים</div>
+          <div class="hero-card hero-showcase" id="hero-showcase">
+            <img id="hero-featured-img" src="./work-deck.jpg" alt="עבודות שיפוץ של אבי חדד" loading="eager">
+            <span class="hero-slide-badge" id="hero-slide-cat">עבודות מהשטח</span>
+            <button type="button" class="hero-slide-nav hero-slide-prev" id="hero-prev-btn" aria-label="עבודה קודמת">›</button>
+            <button type="button" class="hero-slide-nav hero-slide-next" id="hero-next-btn" aria-label="עבודה הבאה">‹</button>
+            <div class="hero-card-caption">
+              <div class="hero-slide-meta">
+                <span id="hero-slide-location"></span>
+                <span id="hero-slide-counter"></span>
+              </div>
+              <strong id="hero-featured-caption">בניית דק עץ מותאם אישית סביב עץ קיים</strong>
+              <p id="hero-slide-desc"></p>
+              <div class="hero-dots" id="hero-dots" aria-label="בחירת תמונה"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -391,8 +402,14 @@
         <!-- Projects Panel -->
         <div class="admin-panel active" id="panel-projects">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
-            <p style="margin:0;color:var(--text-muted);font-size:0.92rem;">כל תמונה שמועלית מהטלפון או מהמחשב עוברת כיווץ אוטומטי ונשמרת מיד בענן.</p>
-            <button type="button" id="admin-add-project-btn" class="btn btn-primary btn-sm">+ הוסף עבודה חדשה</button>
+            <p style="margin:0;color:var(--text-muted);font-size:0.92rem;">כל התמונות כאן נכנסות אוטומטית גם לגלריה וגם למצגת המתחלפת בראש האתר.</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <label class="btn btn-navy btn-sm">
+                📸 העלאת מספר תמונות יחד
+                <input type="file" id="admin-multi-upload-input" accept="image/*" multiple hidden>
+              </label>
+              <button type="button" id="admin-add-project-btn" class="btn btn-primary btn-sm">+ הוסף עבודה חדשה</button>
+            </div>
           </div>
           <div id="admin-projects-list"></div>
         </div>
@@ -441,17 +458,25 @@
               <div class="form-group"><label>טקסט כפתור ראשי</label><input id="ed-hero-primaryCta"></div>
               <div class="form-group"><label>טקסט כפתור משני</label><input id="ed-hero-secondaryCta"></div>
             </div>
-            <div class="form-group"><label>כיתוב על התמונה הראשית</label><input id="ed-hero-featuredCaption"></div>
+            <div class="form-row">
+              <div class="form-group"><label>כיתוב ברירת מחדל</label><input id="ed-hero-featuredCaption"></div>
+              <div class="form-group"><label>מהירות החלפת תמונות בראש האתר (בשניות)</label><input id="ed-hero-slideInterval" type="number" min="2" max="20" step="0.5" dir="ltr"></div>
+            </div>
             <div class="editor-img-row">
               <img id="ed-hero-img-preview" class="editor-thumb" src="" alt="">
               <div style="flex:1;min-width:200px;">
-                <div class="form-group"><label>נתיב או קישור תמונה ראשית</label><input id="ed-hero-featuredImage" dir="ltr"></div>
+                <div class="form-group"><label>תמונת גיבוי ראשית</label><input id="ed-hero-featuredImage" dir="ltr"></div>
                 <label class="btn btn-outline btn-sm">
                   📸 העלה תמונה ראשית מהמכשיר
                   <input type="file" id="ed-hero-img-file" accept="image/*" hidden>
                 </label>
               </div>
             </div>
+          </div>
+
+          <div class="editor-card">
+            <h4 style="margin:0 0 12px;">עריכת כותרות כל הסקציות באתר</h4>
+            <div id="admin-sections-editor"></div>
           </div>
         </div>
 
@@ -463,8 +488,23 @@
           </div>
           <div id="admin-services-list"></div>
 
-          <h4 style="margin:22px 0 12px;">קוביות אמון ונתונים</h4>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px;">
+            <h4 style="margin:0;">קוביות אמון ונתונים</h4>
+            <button type="button" id="admin-add-stat-btn" class="btn btn-primary btn-sm">+ הוסף נתון</button>
+          </div>
           <div id="admin-stats-list"></div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px;">
+            <h4 style="margin:0;">שלבי עבודה (איך זה עובד?)</h4>
+            <button type="button" id="admin-add-process-btn" class="btn btn-primary btn-sm">+ הוסף שלב</button>
+          </div>
+          <div id="admin-process-list"></div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px;">
+            <h4 style="margin:0;">יתרונות (למה לבחור באבי חדד?)</h4>
+            <button type="button" id="admin-add-why-btn" class="btn btn-primary btn-sm">+ הוסף יתרון</button>
+          </div>
+          <div id="admin-why-list"></div>
         </div>
 
         <!-- Testimonials & FAQ Panel -->
@@ -516,6 +556,6 @@
 
   <div id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>
