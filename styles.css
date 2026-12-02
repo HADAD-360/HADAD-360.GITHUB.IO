@@ -39,7 +39,12 @@ body.dark-mode {
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-behavior: smooth; font-size: 16px; }
+html {
+  scroll-behavior: smooth;
+  font-size: 16px;
+  overflow-x: clip;
+  max-width: 100%;
+}
 body {
   margin: 0;
   font-family: 'Heebo', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -47,7 +52,9 @@ body {
   background: var(--bg);
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
+  max-width: 100%;
+  width: 100%;
   transition: background-color 0.25s ease, color 0.25s ease;
 }
 
@@ -229,16 +236,27 @@ body.dark-mode .btn-navy:hover { background: var(--gold-hover); color: #fff; }
 .btn-danger-soft:hover { background: var(--danger); color: #fff; }
 
 .install-pwa-btn {
-  display: none;
-  background: rgba(198, 151, 73, 0.18);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(198, 151, 73, 0.22);
   border: 1.5px solid var(--gold);
   color: #F3D59B;
   padding: 7px 14px;
   border-radius: 999px;
-  font-size: 0.85rem;
+  font-size: 0.86rem;
   font-weight: 700;
+  transition: all var(--transition);
 }
-.install-pwa-btn.visible { display: inline-flex; align-items: center; gap: 6px; }
+.install-pwa-btn:hover {
+  background: var(--gold);
+  color: var(--navy-deep);
+}
+.install-pwa-btn.is-installed,
+.header-install-btn.is-installed {
+  display: none !important;
+}
 
 /* Hero */
 .hero {
@@ -263,6 +281,7 @@ body.dark-mode .btn-navy:hover { background: var(--gold-hover); color: #fff; }
   gap: 48px;
   align-items: center;
 }
+.hero-grid > * { min-width: 0; }
 .hero-top-badges {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 18px;
 }
@@ -687,23 +706,108 @@ body.dark-mode .admin-tab-btn.active { background: var(--gold); border-color: va
 }
 
 @media (max-width: 768px) {
-  body { padding-bottom: 72px; }
+  body {
+    padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  }
+  .container { padding-inline: 16px; }
+
+  /* סרגל ניהול מותאם למובייל */
+  .admin-bar { position: relative; padding: 8px 12px; font-size: 0.82rem; }
+  body.admin-logged-in .site-header { top: 0; }
+
+  /* סרגל עליון נקי בשורה אחת בלי למחוץ את הלוגו */
+  .header-inner { min-height: 64px; gap: 8px; }
+  .brand-logo { gap: 9px; min-width: 0; flex: 1; }
+  .brand-mark { width: 38px; height: 38px; }
+  .brand-text { min-width: 0; }
+  .brand-title { font-size: 1.15rem; white-space: nowrap; }
+  .brand-sub {
+    font-size: 0.72rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .header-actions { gap: 6px; flex-shrink: 0; }
+  .header-actions .btn-header-wa,
+  .header-actions .btn-header-phone { display: none; }
+  .icon-toggle-btn, .menu-toggle { width: 38px; height: 38px; }
+  .menu-toggle { display: inline-flex; }
+
   .main-nav {
-    display: none; position: absolute; top: 76px; inset-inline: 0;
-    background: var(--surface); flex-direction: column; padding: 20px; gap: 16px;
+    display: none; position: absolute; top: 64px; left: 0; right: 0;
+    background: var(--surface); flex-direction: column; padding: 16px 20px; gap: 14px;
     border-bottom: 1px solid var(--border); box-shadow: var(--shadow-md);
   }
   .main-nav.open { display: flex; }
-  .header-actions .btn-header-wa { display: none; }
-  .menu-toggle { display: inline-flex; }
-  .hero { padding: 44px 0 72px; }
-  .services-grid, .projects-grid, .testimonials-grid, .process-grid, .why-grid, .form-row {
-    grid-template-columns: 1fr;
+
+  /* חלק פתיחה מאוזן ונקי במובייל */
+  .hero { padding: 28px 0 58px; }
+  .hero-grid { gap: 28px; text-align: center; }
+  .hero-top-badges { justify-content: center; gap: 8px; margin-bottom: 14px; }
+  .hero-badge, .install-pwa-btn { font-size: 0.8rem; padding: 6px 12px; }
+  .hero h1 { font-size: clamp(1.7rem, 7.2vw, 2.25rem); margin-bottom: 14px; }
+  .hero-desc { font-size: 0.98rem; margin: 0 auto 20px; }
+  .hero-promise {
+    display: flex; justify-content: center; width: 100%;
+    font-size: 0.92rem; padding: 10px 14px; margin-bottom: 20px; text-align: center;
   }
-  .stats-grid { grid-template-columns: 1fr; padding: 16px; }
-  .stat-item { border-left: none; border-bottom: 1px solid var(--border); padding: 12px; }
-  .stat-item:last-child { border-bottom: none; }
+  .hero-ctas { flex-direction: column; width: 100%; gap: 10px; margin-bottom: 18px; }
+  .hero-ctas .btn {
+    width: 100%; padding: 13px 16px; font-size: 0.98rem; white-space: normal;
+  }
+  .hero-phone-direct { justify-content: center; flex-wrap: wrap; font-size: 0.92rem; }
+
+  .hero-card { border-radius: 18px; border-width: 2px; }
+  .hero-slide-nav { width: 34px; height: 34px; font-size: 1.25rem; }
+  .hero-card-caption { padding: 24px 14px 12px; text-align: right; }
+  .hero-card-caption strong { font-size: 0.96rem; }
+  .hero-card-caption p { font-size: 0.82rem; }
+
+  /* קוביות אמון 2x2 קומפקטיות */
+  .stats-section { margin-top: -28px; }
+  .stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0; padding: 8px; border-radius: 14px;
+  }
+  .stat-item {
+    padding: 12px 8px;
+    border-left: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  .stat-item:nth-child(2n) { border-left: none; }
+  .stat-item:nth-last-child(-n+2) { border-bottom: none; }
+  .stat-value { font-size: 1.15rem; }
+  .stat-label { font-size: 0.78rem; line-height: 1.35; }
+
+  /* ריווחים וכרטיסים */
+  .section { padding: 52px 0; }
+  .section-header { margin-bottom: 30px; }
+  .section-header h2 { font-size: 1.65rem; }
+  .section-header p { font-size: 0.95rem; }
+  .services-grid, .projects-grid, .testimonials-grid, .process-grid, .why-grid, .form-row {
+    grid-template-columns: 1fr; gap: 16px;
+  }
+  .contact-info-card, .contact-form-card { padding: 24px 18px; border-radius: 18px; }
+  .contact-list-text a, .contact-list-text strong { font-size: 0.96rem; word-break: break-word; }
+  .form-actions { flex-direction: column; }
+  .form-actions .btn { width: 100%; min-width: 0; }
+
+  .site-footer { padding: 28px 0 24px; text-align: center; }
+  .footer-inner, .footer-links { justify-content: center; }
+
+  /* סרגל פעולה תחתון מקובע על 100% רוחב המסך */
   .floating-wa { display: none; }
-  .mobile-sticky-bar { display: flex; }
-  #toast-container { bottom: 82px; right: 14px; }
+  .mobile-sticky-bar {
+    display: flex; left: 0; right: 0; width: 100%;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .mobile-sticky-bar a { padding: 11px 10px; font-size: 0.94rem; }
+
+  /* מודלים ולייטבוקס נוחים לנייד */
+  .modal-backdrop { padding: 10px; }
+  .modal-box { max-height: 92dvh; border-radius: 16px; }
+  .modal-header, .modal-body, .modal-footer { padding: 14px; }
+  .lightbox-prev { right: 8px; }
+  .lightbox-next { left: 8px; }
+  #toast-container { bottom: calc(82px + env(safe-area-inset-bottom, 0px)); right: 12px; left: 12px; max-width: none; }
 }
