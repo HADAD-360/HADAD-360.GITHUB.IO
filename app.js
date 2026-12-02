@@ -32,10 +32,76 @@ const state = {
   isAdmin: false,
   activeCategory: "הכל",
   filteredProjects: [],
+  lightboxItems: [],
   lightboxIndex: 0,
   unsubLeads: null,
-  draftConfig: null
+  draftConfig: null,
+  draftProjects: null,
+  heroSlides: [],
+  heroSlideIndex: 0,
+  heroTimer: null,
+  heroPaused: false
 };
+
+const DEFAULT_SECTIONS = {
+  servicesEyebrow: "תחומי התמחות",
+  servicesTitle: "השירותים שלנו",
+  servicesDesc: "כל עבודות השיפוץ, התחזוקה ופיתוח החוץ בביצוע מקצועי וישיר, ללא פערי תיווך.",
+  projectsEyebrow: "תיק עבודות",
+  projectsTitle: "עבודות נבחרות מהשטח",
+  projectsDesc: "הצצה לפרויקטים שביצענו — לחצו על כל תמונה להגדלה ולפרטים נוספים.",
+  processEyebrow: "תהליך מסודר ושקוף",
+  processTitle: "איך זה עובד?",
+  processDesc: "ארבעה שלבים פשוטים מהשיחה הראשונה ועד לתוצאה שחיכיתם לה.",
+  whyEyebrow: "הערך המוסף שלנו",
+  whyTitle: "למה לבחור באבי חדד?",
+  testimonialsEyebrow: "לקוחות ממליצים",
+  testimonialsTitle: "מה אומרים הלקוחות",
+  testimonialsDesc: "השקט הנפשי שלכם הוא כרטיס הביקור הכי טוב שלנו.",
+  faqEyebrow: "מידע חשוב",
+  faqTitle: "שאלות נפוצות",
+  faqDesc: "תשובות קצרות לשאלות שלקוחות שואלים לפני שמתחילים עבודה.",
+  contactEyebrow: "דברו איתנו",
+  contactTitle: "רוצים הצעת מחיר הוגנת?",
+  contactDesc: "השאירו פרטים בטופס או שלחו הודעה ישירה בוואטסאפ ונחזור אליכם בהקדם."
+};
+
+function getProjectImages(proj) {
+  const list = [];
+  if (proj?.image) list.push(proj.image);
+  if (Array.isArray(proj?.images)) {
+    proj.images.forEach((img) => {
+      if (img && !list.includes(img)) list.push(img);
+    });
+  }
+  return list.length ? list : ["./icon.svg"];
+}
+
+function applySectionHeadings() {
+  const s = { ...DEFAULT_SECTIONS, ...(state.config.sections || {}) };
+  const setHeader = (selector, eyebrow, title, desc) => {
+    const el = document.querySelector(selector);
+    if (!el) return;
+    const ey = el.querySelector(".section-eyebrow");
+    const h2 = el.querySelector("h2");
+    const p = el.querySelector("p");
+    if (ey && eyebrow) ey.textContent = eyebrow;
+    if (h2 && title) h2.textContent = title;
+    if (p && desc) p.textContent = desc;
+  };
+  setHeader("#services .section-header", s.servicesEyebrow, s.servicesTitle, s.servicesDesc);
+  setHeader("#projects .section-header", s.projectsEyebrow, s.projectsTitle, s.projectsDesc);
+  setHeader("#process .section-header", s.processEyebrow, s.processTitle, s.processDesc);
+  setHeader("#why-slogan", null, null, null);
+  const whyHeader = $("why-slogan")?.closest(".section-header");
+  if (whyHeader) {
+    if (whyHeader.querySelector(".section-eyebrow")) whyHeader.querySelector(".section-eyebrow").textContent = s.whyEyebrow;
+    if (whyHeader.querySelector("h2")) whyHeader.querySelector("h2").textContent = s.whyTitle;
+  }
+  setHeader("#testimonials .section-header", s.testimonialsEyebrow, s.testimonialsTitle, s.testimonialsDesc);
+  setHeader("#faq .section-header", s.faqEyebrow, s.faqTitle, s.faqDesc);
+  setHeader("#contact .section-header", s.contactEyebrow, s.contactTitle, s.contactDesc);
+}
 
 let app = null;
 let auth = null;
@@ -166,6 +232,7 @@ async function compressImageForFirestore(file, maxWidth = 1150, maxBase64Len = 6
 // =========================================================================
 function renderAllPublicSections() {
   renderBusinessAndHero();
+  applySectionHeadings();
   renderStats();
   renderServices();
   renderProjects(state.activeCategory);
@@ -173,8 +240,8 @@ function renderAllPublicSections() {
   renderWhyUs();
   renderTestimonials();
   renderFaqs();
+  refreshHeroSlideshow();
 }
-
 function renderBusinessAndHero() {
   const b = { ...DEFAULT_SITE_CONFIG.business, ...(state.config.business || {}) };
   const h = { ...DEFAULT_SITE_CONFIG.hero, ...(state.config.hero || {}) };
@@ -287,27 +354,130 @@ function renderProjects(category = "הכל") {
     return;
   }
 
-  gridEl.innerHTML = state.filteredProjects.map((p, idx) => `
-    <article class="project-card">
-      <div class="project-thumb" data-open-lightbox="${idx}" tabindex="0" role="button" aria-label="הגדל תמונה: ${escapeHtml(p.title)}">
-        <img src="${escapeHtml(p.image || "./assets/images/work-deck.jpg")}" alt="${escapeHtml(p.title)}" loading="lazy">
-        ${p.category ? `<span class="project-cat-badge">${escapeHtml(p.category)}</span>` : ""}
-      </div>
-      <div class="project-body">
-        <h3>${escapeHtml(p.title)}</h3>
-        ${p.location ? `<div class="project-location">📍 ${escapeHtml(p.location)}</div>` : ""}
-        <p>${escapeHtml(p.description)}</p>
-      </div>
-    </article>
-  `).join("");
+  gridEl.innerHTML = state.filteredProjects.map((p, idx) => {
+    const imgs = getProjectImages(p);
+    return `
+      <article class="project-card">
+        <div class="project-thumb" data-open-lightbox="${idx}" tabindex="0" role="button" aria-label="הגדל תמונה: ${escapeHtml(p.title)}">
+          <img src="${escapeHtml(imgs[0])}" alt="${escapeHtml(p.title)}" loading="lazy" onerror="this.src='./icon.svg'">
+          ${p.category ? `<span class="project-cat-badge">${escapeHtml(p.category)}</span>` : ""}
+          ${imgs.length > 1 ? `<span class="project-count-badge">📷 ${imgs.length} תמונות</span>` : ""}
+        </div>
+        <div class="project-body">
+          <h3>${escapeHtml(p.title)}</h3>
+          ${p.location ? `<div class="project-location">📍 ${escapeHtml(p.location)}</div>` : ""}
+          <p>${escapeHtml(p.description)}</p>
+        </div>
+      </article>
+    `;
+  }).join("");
 
   gridEl.querySelectorAll("[data-open-lightbox]").forEach((thumb) => {
-    const open = () => openLightbox(Number(thumb.dataset.openLightbox));
+    const open = () => openLightboxForProject(Number(thumb.dataset.openLightbox));
     thumb.addEventListener("click", open);
     thumb.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
     });
   });
+}
+
+function buildHeroSlidesPool() {
+  const sorted = [...state.projects].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+  const pool = [];
+  sorted.forEach((p) => {
+    getProjectImages(p).forEach((img) => {
+      if (img && img !== "./icon.svg") {
+        pool.push({
+          image: img,
+          title: p.title || "עבודה מהשטח",
+          category: p.category || "שיפוצים",
+          location: p.location || "",
+          description: p.description || ""
+        });
+      }
+    });
+  });
+  const uploadedOnly = pool.filter((s) => s.image.startsWith("data:image/") || s.image.startsWith("http"));
+  const finalPool = uploadedOnly.length ? uploadedOnly : pool;
+  if (!finalPool.length) {
+    const h = state.config.hero || DEFAULT_SITE_CONFIG.hero;
+    finalPool.push({
+      image: h.featuredImage || "./icon.svg",
+      title: h.featuredCaption || "אבי חדד – שיפוצים",
+      category: "עבודות מהשטח",
+      location: "",
+      description: h.description || ""
+    });
+  }
+  return finalPool;
+}
+
+function renderHeroSlide(index, animate = true) {
+  if (!state.heroSlides.length) return;
+  state.heroSlideIndex = ((index % state.heroSlides.length) + state.heroSlides.length) % state.heroSlides.length;
+  const slide = state.heroSlides[state.heroSlideIndex];
+  const imgEl = $("hero-featured-img");
+  if (!imgEl) return;
+
+  const applySlideContent = () => {
+    imgEl.src = slide.image;
+    imgEl.alt = slide.title;
+    imgEl.onerror = () => {
+      if (state.heroSlides.length > 1) {
+        state.heroSlides.splice(state.heroSlideIndex, 1);
+        renderHeroSlide(state.heroSlideIndex, false);
+      } else {
+        imgEl.onerror = null;
+        imgEl.src = "./icon.svg";
+      }
+    };
+    $("hero-slide-cat").textContent = slide.category || "עבודות מהשטח";
+    $("hero-featured-caption").textContent = slide.title || "";
+    $("hero-slide-location").textContent = slide.location ? `📍 ${slide.location}` : "";
+    $("hero-slide-counter").textContent = state.heroSlides.length > 1 ? `${state.heroSlideIndex + 1} / ${state.heroSlides.length}` : "";
+    $("hero-slide-desc").textContent = slide.description || "";
+
+    const dotsHost = $("hero-dots");
+    if (dotsHost) {
+      dotsHost.innerHTML = state.heroSlides.length > 1
+        ? state.heroSlides.map((_, i) => `<button type="button" class="hero-dot ${i === state.heroSlideIndex ? "active" : ""}" data-hero-dot="${i}" aria-label="תמונה ${i + 1}"></button>`).join("")
+        : "";
+      dotsHost.querySelectorAll("[data-hero-dot]").forEach((d) => {
+        d.onclick = () => {
+          renderHeroSlide(Number(d.dataset.heroDot));
+          restartHeroAutoplay();
+        };
+      });
+    }
+    imgEl.classList.remove("is-fading");
+  };
+
+  if (animate) {
+    imgEl.classList.add("is-fading");
+    setTimeout(applySlideContent, 160);
+  } else {
+    applySlideContent();
+  }
+}
+
+function restartHeroAutoplay() {
+  if (state.heroTimer) clearInterval(state.heroTimer);
+  const sec = Math.min(20, Math.max(2, Number(state.config.hero?.slideInterval || 4.5)));
+  if (state.heroSlides.length <= 1) return;
+  state.heroTimer = setInterval(() => {
+    if (state.heroPaused) return;
+    if ($("lightbox").classList.contains("open") || $("admin-studio-modal").classList.contains("open")) return;
+    renderHeroSlide(state.heroSlideIndex + 1, true);
+  }, sec * 1000);
+}
+
+function refreshHeroSlideshow() {
+  state.heroSlides = buildHeroSlidesPool();
+  const multi = state.heroSlides.length > 1;
+  $("hero-prev-btn").style.display = multi ? "flex" : "none";
+  $("hero-next-btn").style.display = multi ? "flex" : "none";
+  renderHeroSlide(state.heroSlideIndex, false);
+  restartHeroAutoplay();
 }
 
 function renderProcess() {
@@ -366,19 +536,33 @@ function renderFaqs() {
 // Lightbox & UI Interactions
 // =========================================================================
 function showLightboxSlide() {
-  const item = state.filteredProjects[state.lightboxIndex];
+  const item = state.lightboxItems[state.lightboxIndex];
   if (!item) return;
-  $("lightbox-img").src = item.image || "./assets/images/work-deck.jpg";
-  $("lightbox-img").alt = item.title;
-  $("lightbox-title").textContent = item.title;
-  $("lightbox-desc").textContent = item.description || "";
+  $("lightbox-img").src = item.image || "./icon.svg";
+  $("lightbox-img").alt = item.title || "";
+  $("lightbox-title").textContent = item.title || "";
+  const loc = item.location ? `📍 ${item.location} — ` : "";
+  $("lightbox-desc").textContent = `${loc}${item.description || ""}`;
 }
 
-function openLightbox(idx) {
-  state.lightboxIndex = idx;
+function openLightboxWithList(items, startIdx = 0) {
+  state.lightboxItems = items;
+  state.lightboxIndex = startIdx;
   showLightboxSlide();
   $("lightbox").classList.add("open");
   document.body.style.overflow = "hidden";
+}
+
+function openLightboxForProject(projIdx) {
+  const flat = [];
+  let targetStart = 0;
+  state.filteredProjects.forEach((p, idx) => {
+    if (idx === projIdx) targetStart = flat.length;
+    getProjectImages(p).forEach((img) => {
+      flat.push({ image: img, title: p.title, location: p.location, description: p.description });
+    });
+  });
+  openLightboxWithList(flat, targetStart);
 }
 
 function closeLightbox() {
@@ -430,14 +614,17 @@ function initFirebase() {
       setCloudStatus("offline", "עובד ממטמון מקומי");
     });
 
-    // 2. האזנה חיה לגלריית העבודות (ציבורי לכל הגולשים)
-    const projectsQ = query(collection(db, "projects"), orderBy("order", "asc"));
-    onSnapshot(projectsQ, (snap) => {
+    // 2. האזנה חיה לגלריית העבודות (טוען הכל ללא סינון שדה order)
+    onSnapshot(collection(db, "projects"), (snap) => {
       if (!snap.empty) {
-        state.projects = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        state.projects = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
         fastCache.set("projects", state.projects);
         renderProjects(state.activeCategory);
+        refreshHeroSlideshow();
         if ($("admin-studio-modal").classList.contains("open")) {
+          state.draftProjects = structuredClone(state.projects);
           renderAdminProjectsEditor();
         }
       }
@@ -529,12 +716,38 @@ function openAdminStudio() {
     return;
   }
   state.draftConfig = structuredClone(state.config);
+  state.draftConfig.sections = { ...DEFAULT_SECTIONS, ...(state.draftConfig.sections || {}) };
+  state.draftConfig.process = state.draftConfig.process || structuredClone(DEFAULT_SITE_CONFIG.process);
+  state.draftConfig.whyUs = state.draftConfig.whyUs || structuredClone(DEFAULT_SITE_CONFIG.whyUs);
+  state.draftProjects = structuredClone([...state.projects].sort((a, b) => (a.order ?? 999) - (b.order ?? 999)));
   populateBusinessForm();
+  renderAdminSectionsEditor();
   renderAdminProjectsEditor();
   renderAdminServicesAndStats();
   renderAdminTrustEditor();
   renderAdminLeads();
   openModal("admin-studio-modal");
+}
+
+function renderAdminSectionsEditor() {
+  const host = $("admin-sections-editor");
+  if (!host) return;
+  const s = state.draftConfig.sections;
+  const fields = [
+    ["servicesTitle", "כותרת אזור שירותים"], ["servicesDesc", "תיאור אזור שירותים"],
+    ["projectsTitle", "כותרת גלריית עבודות"], ["projectsDesc", "תיאור גלריית עבודות"],
+    ["processTitle", "כותרת שלבי עבודה"], ["processDesc", "תיאור שלבי עבודה"],
+    ["whyTitle", "כותרת יתרונות (למה לבחור)"], ["testimonialsTitle", "כותרת המלצות"],
+    ["faqTitle", "כותרת שאלות נפוצות"], ["contactTitle", "כותרת יצירת קשר"],
+    ["contactDesc", "תיאור יצירת קשר"]
+  ];
+  host.innerHTML = `<div class="form-row">${fields.map(([k, lbl]) => `
+    <div class="form-group"><label>${lbl}</label><input data-sec-k="${k}"></div>
+  `).join("")}</div>`;
+  host.querySelectorAll("[data-sec-k]").forEach((inp) => {
+    inp.value = s[inp.dataset.secK] || "";
+    inp.oninput = () => { s[inp.dataset.secK] = inp.value; };
+  });
 }
 
 function bindDraftInput(id, getter, setter) {
@@ -572,6 +785,7 @@ function populateBusinessForm() {
   bindDraftInput("ed-hero-primaryCta", () => h.primaryCta, (v) => h.primaryCta = v);
   bindDraftInput("ed-hero-secondaryCta", () => h.secondaryCta, (v) => h.secondaryCta = v);
   bindDraftInput("ed-hero-featuredCaption", () => h.featuredCaption, (v) => h.featuredCaption = v);
+  bindDraftInput("ed-hero-slideInterval", () => h.slideInterval ?? 4.5, (v) => h.slideInterval = Number(v) || 4.5);
   bindDraftInput("ed-hero-featuredImage", () => h.featuredImage, (v) => {
     h.featuredImage = v;
     $("ed-hero-img-preview").src = v;
@@ -593,17 +807,33 @@ function populateBusinessForm() {
   };
 }
 
+async function persistSingleProject(proj, fallbackOrder = 1) {
+  if (!db || !state.isAdmin) return;
+  const imgs = getProjectImages(proj).filter((x) => x !== "./icon.svg");
+  const payload = {
+    title: (proj.title || "עבודה").trim(),
+    category: (proj.category || "שיפוצים").trim(),
+    location: (proj.location || "").trim(),
+    description: (proj.description || "").trim(),
+    image: imgs[0] || "./work-deck.jpg",
+    images: imgs,
+    order: Number(proj.order ?? fallbackOrder)
+  };
+  await setDoc(doc(db, "projects", String(proj.id)), payload, { merge: true });
+}
+
 function renderAdminProjectsEditor() {
   const host = $("admin-projects-list");
-  const sorted = [...state.projects].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+  const list = state.draftProjects || state.projects;
   host.innerHTML = "";
 
-  sorted.forEach((proj, idx) => {
+  list.forEach((proj, idx) => {
+    const imgs = getProjectImages(proj).filter((x) => x !== "./icon.svg");
     const card = document.createElement("div");
     card.className = "editor-card";
     card.innerHTML = `
       <div class="editor-card-head">
-        <strong>עבודה #${idx + 1}: ${escapeHtml(proj.title || "ללא כותרת")}</strong>
+        <strong>עבודה #${idx + 1}: ${escapeHtml(proj.title || "ללא כותרת")} (${imgs.length} תמונות)</strong>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button type="button" class="btn btn-outline btn-xs" data-move="-1">↑</button>
           <button type="button" class="btn btn-outline btn-xs" data-move="1">↓</button>
@@ -612,7 +842,10 @@ function renderAdminProjectsEditor() {
         </div>
       </div>
       <div class="editor-img-row">
-        <img class="editor-thumb" src="${escapeHtml(proj.image || "./assets/images/work-deck.jpg")}" alt="">
+        <div>
+          <img class="editor-thumb" src="${escapeHtml(imgs[0] || "./icon.svg")}" alt="" onerror="this.src='./icon.svg'">
+          <div class="admin-thumbs-strip" data-thumbs></div>
+        </div>
         <div style="flex:1;min-width:220px;">
           <div class="form-row">
             <div class="form-group"><label>כותרת העבודה</label><input data-f="title"></div>
@@ -621,10 +854,10 @@ function renderAdminProjectsEditor() {
           <div class="form-row">
             <div class="form-group"><label>עיר / יישוב (אופציונלי)</label><input data-f="location"></div>
             <div class="form-group">
-              <label>החלפת תמונה</label>
+              <label>הוספת תמונות לעבודה זו (אפשר לבחור כמה)</label>
               <label class="btn btn-outline btn-sm" style="width:100%;">
-                📸 בחר תמונה מהמכשיר
-                <input type="file" accept="image/*" hidden data-upload-proj>
+                📸 הוסף / החלף תמונות
+                <input type="file" accept="image/*" multiple hidden data-upload-proj>
               </label>
             </div>
           </div>
@@ -633,37 +866,67 @@ function renderAdminProjectsEditor() {
       </div>
     `;
 
-    const working = { ...proj };
+    const thumbsHost = card.querySelector("[data-thumbs]");
+    imgs.forEach((src, imgIdx) => {
+      const wrap = document.createElement("div");
+      wrap.className = `admin-mini-thumb ${imgIdx === 0 ? "is-main" : ""}`;
+      wrap.innerHTML = `<img src="${escapeHtml(src)}" title="לחץ להגדרה כתמונה ראשית" onerror="this.src='./icon.svg'"><button type="button" title="הסר תמונה">✕</button>`;
+      wrap.querySelector("img").onclick = async () => {
+        const reordered = [src, ...imgs.filter((_, i) => i !== imgIdx)];
+        proj.image = reordered[0];
+        proj.images = reordered;
+        await persistSingleProject(proj, idx + 1);
+        showToast("⭐ הוגדרה כתמונה ראשית של העבודה", "success");
+      };
+      wrap.querySelector("button").onclick = async () => {
+        const remaining = imgs.filter((_, i) => i !== imgIdx);
+        proj.image = remaining[0] || "";
+        proj.images = remaining;
+        await persistSingleProject(proj, idx + 1);
+        showToast("🗑️ התמונה הוסרה", "success");
+      };
+      thumbsHost.appendChild(wrap);
+    });
+
     card.querySelectorAll("[data-f]").forEach((inp) => {
-      inp.value = working[inp.dataset.f] || "";
-      inp.oninput = () => { working[inp.dataset.f] = inp.value; };
+      inp.value = proj[inp.dataset.f] || "";
+      inp.oninput = () => { proj[inp.dataset.f] = inp.value; };
     });
 
     card.querySelector("[data-upload-proj]").onchange = async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      setCloudStatus("syncing", "מכווץ ומעלה תמונות...");
       try {
-        working.image = await compressImageForFirestore(file);
-        card.querySelector(".editor-thumb").src = working.image;
-        showToast("📸 התמונה מוכנה — לחץ 'שמור עבודה' לפרסום מיידי", "success");
-      } catch {
-        showToast("❌ שגיאה בעיבוד התמונה", "error");
+        const existing = getProjectImages(proj).filter((x) => x.startsWith("data:image/") || x.startsWith("http"));
+        const nextImgs = [...existing];
+        for (const file of files) {
+          const perImgCap = (nextImgs.length + files.length) > 1 ? 190000 : 520000;
+          const compressed = await compressImageForFirestore(file, 1050, perImgCap);
+          const totalLen = nextImgs.reduce((sum, s) => sum + s.length, 0) + compressed.length;
+          if (totalLen > 840000) {
+            showToast("⚠️ העבודה הגיעה למגבלת המשקל — הוסף תמונות נוספות כעבודה חדשה!", "error");
+            break;
+          }
+          nextImgs.push(compressed);
+        }
+        proj.image = nextImgs[0] || "";
+        proj.images = nextImgs;
+        await persistSingleProject(proj, idx + 1);
+        setCloudStatus("online", "מסונכרן לענן ✓");
+        showToast(`✅ ${files.length} תמונות הועלו ופורסמו באתר!`, "success");
+      } catch (err) {
+        setCloudStatus("error", "שגיאה בהעלאה");
+        showToast(`❌ שגיאה בהעלאת התמונה: ${err.message}`, "error");
+      } finally {
+        e.target.value = "";
       }
     };
 
     card.querySelector("[data-save-proj]").onclick = async () => {
-      if (!db || !state.isAdmin) return;
       setCloudStatus("syncing", "שומר עבודה לענן...");
       try {
-        const payload = {
-          title: (working.title || "עבודה").trim(),
-          category: (working.category || "שיפוצים").trim(),
-          location: (working.location || "").trim(),
-          description: (working.description || "").trim(),
-          image: working.image || "./assets/images/work-deck.jpg",
-          order: Number(working.order ?? idx + 1)
-        };
-        await setDoc(doc(db, "projects", String(working.id)), payload, { merge: true });
+        await persistSingleProject(proj, idx + 1);
         setCloudStatus("online", "מסונכרן לענן ✓");
         showToast("✅ העבודה נשמרה ופורסמה באתר!", "success");
       } catch (err) {
@@ -673,11 +936,13 @@ function renderAdminProjectsEditor() {
     };
 
     card.querySelector("[data-del-proj]").onclick = async () => {
-      if (!confirm(`למחוק את העבודה "${working.title}" לצמיתות?`)) return;
+      if (!confirm(`למחוק את העבודה "${proj.title}" לצמיתות?`)) return;
       try {
-        await deleteDoc(doc(db, "projects", String(working.id)));
-        state.projects = state.projects.filter((p) => p.id !== working.id);
+        await deleteDoc(doc(db, "projects", String(proj.id)));
+        state.projects = state.projects.filter((p) => p.id !== proj.id);
+        state.draftProjects = state.projects;
         renderProjects(state.activeCategory);
+        refreshHeroSlideshow();
         renderAdminProjectsEditor();
         showToast("🗑️ העבודה נמחקה מהאתר", "success");
       } catch (err) {
@@ -688,9 +953,9 @@ function renderAdminProjectsEditor() {
     card.querySelectorAll("[data-move]").forEach((btn) => {
       btn.onclick = async () => {
         const targetIdx = idx + Number(btn.dataset.move);
-        if (targetIdx < 0 || targetIdx >= sorted.length) return;
-        const a = sorted[idx];
-        const b = sorted[targetIdx];
+        if (targetIdx < 0 || targetIdx >= list.length) return;
+        const a = list[idx];
+        const b = list[targetIdx];
         const batch = writeBatch(db);
         batch.set(doc(db, "projects", String(a.id)), { order: targetIdx + 1 }, { merge: true });
         batch.set(doc(db, "projects", String(b.id)), { order: idx + 1 }, { merge: true });
@@ -745,17 +1010,73 @@ function renderAdminServicesAndStats() {
   stHost.innerHTML = "";
   state.draftConfig.stats.forEach((st, idx) => {
     const card = document.createElement("div");
-    card.className = "editor-card form-row";
+    card.className = "editor-card";
     card.innerHTML = `
-      <div class="form-group" style="margin-bottom:0;"><label>ערך מובלט #${idx + 1}</label><input data-f="value"></div>
-      <div class="form-group" style="margin-bottom:0;"><label>כיתוב</label><input data-f="label"></div>
+      <div class="editor-card-head"><strong>נתון #${idx + 1}</strong><button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button></div>
+      <div class="form-row">
+        <div class="form-group" style="margin-bottom:0;"><label>ערך מובלט</label><input data-f="value"></div>
+        <div class="form-group" style="margin-bottom:0;"><label>כיתוב</label><input data-f="label"></div>
+      </div>
     `;
     card.querySelectorAll("[data-f]").forEach((inp) => {
       inp.value = st[inp.dataset.f] || "";
       inp.oninput = () => { st[inp.dataset.f] = inp.value; };
     });
+    card.querySelector("[data-del]").onclick = () => {
+      state.draftConfig.stats.splice(idx, 1);
+      renderAdminServicesAndStats();
+    };
     stHost.appendChild(card);
   });
+
+  const pHost = $("admin-process-list");
+  if (pHost) {
+    pHost.innerHTML = "";
+    state.draftConfig.process.forEach((pr, idx) => {
+      const card = document.createElement("div");
+      card.className = "editor-card";
+      card.innerHTML = `
+        <div class="editor-card-head"><strong>שלב #${idx + 1}</strong><button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button></div>
+        <div class="form-row">
+          <div class="form-group"><label>מספר שלב</label><input data-f="step" dir="ltr"></div>
+          <div class="form-group"><label>כותרת השלב</label><input data-f="title"></div>
+        </div>
+        <div class="form-group" style="margin-bottom:0;"><label>תיאור</label><textarea rows="2" data-f="description"></textarea></div>
+      `;
+      card.querySelectorAll("[data-f]").forEach((inp) => {
+        inp.value = pr[inp.dataset.f] || "";
+        inp.oninput = () => { pr[inp.dataset.f] = inp.value; };
+      });
+      card.querySelector("[data-del]").onclick = () => {
+        state.draftConfig.process.splice(idx, 1);
+        renderAdminServicesAndStats();
+      };
+      pHost.appendChild(card);
+    });
+  }
+
+  const wHost = $("admin-why-list");
+  if (wHost) {
+    wHost.innerHTML = "";
+    state.draftConfig.whyUs.forEach((w, idx) => {
+      const card = document.createElement("div");
+      card.className = "editor-card";
+      card.innerHTML = `
+        <div class="editor-card-head"><strong>יתרון #${idx + 1}</strong><button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button></div>
+        <div class="form-group"><label>כותרת</label><input data-f="title"></div>
+        <div class="form-group" style="margin-bottom:0;"><label>פירוט</label><textarea rows="2" data-f="description"></textarea></div>
+      `;
+      card.querySelectorAll("[data-f]").forEach((inp) => {
+        inp.value = w[inp.dataset.f] || "";
+        inp.oninput = () => { w[inp.dataset.f] = inp.value; };
+      });
+      card.querySelector("[data-del]").onclick = () => {
+        state.draftConfig.whyUs.splice(idx, 1);
+        renderAdminServicesAndStats();
+      };
+      wHost.appendChild(card);
+    });
+  }
 }
 
 function renderAdminTrustEditor() {
@@ -866,11 +1187,16 @@ async function saveAllConfigToCloud() {
   const btn = $("save-all-config-btn");
   btn.disabled = true;
   btn.textContent = "שומר לענן...";
-  setCloudStatus("syncing", "שומר שינויים...");
+  setCloudStatus("syncing", "שומר את כל השינויים...");
   try {
     await setDoc(doc(db, "siteConfig", "main"), state.draftConfig);
+    if (Array.isArray(state.draftProjects)) {
+      for (let i = 0; i < state.draftProjects.length; i++) {
+        await persistSingleProject(state.draftProjects[i], i + 1);
+      }
+    }
     setCloudStatus("online", "מסונכרן לענן ✓");
-    showToast("✅ כל השינויים נשמרו ופורסמו באתר!", "success");
+    showToast("✅ כל השינויים והתמונות נשמרו ופורסמו באתר!", "success");
   } catch (err) {
     setCloudStatus("error", "שגיאת שמירה");
     showToast(`❌ השמירה נכשלה: ${err.message}`, "error");
@@ -955,15 +1281,24 @@ function setupEventListeners() {
     };
   });
 
+  // Hero Showcase Controls
+  $("hero-prev-btn").onclick = () => { renderHeroSlide(state.heroSlideIndex - 1); restartHeroAutoplay(); };
+  $("hero-next-btn").onclick = () => { renderHeroSlide(state.heroSlideIndex + 1); restartHeroAutoplay(); };
+  $("hero-featured-img").onclick = () => openLightboxWithList(state.heroSlides, state.heroSlideIndex);
+  $("hero-showcase").addEventListener("mouseenter", () => { state.heroPaused = true; });
+  $("hero-showcase").addEventListener("mouseleave", () => { state.heroPaused = false; });
+
   // Lightbox
   $("lightbox-close").onclick = closeLightbox;
   $("lightbox").onclick = (e) => { if (e.target === $("lightbox")) closeLightbox(); };
   $("lightbox-prev").onclick = () => {
-    state.lightboxIndex = (state.lightboxIndex - 1 + state.filteredProjects.length) % state.filteredProjects.length;
+    if (!state.lightboxItems.length) return;
+    state.lightboxIndex = (state.lightboxIndex - 1 + state.lightboxItems.length) % state.lightboxItems.length;
     showLightboxSlide();
   };
   $("lightbox-next").onclick = () => {
-    state.lightboxIndex = (state.lightboxIndex + 1) % state.filteredProjects.length;
+    if (!state.lightboxItems.length) return;
+    state.lightboxIndex = (state.lightboxIndex + 1) % state.lightboxItems.length;
     showLightboxSlide();
   };
   document.addEventListener("keydown", (e) => {
@@ -1022,8 +1357,48 @@ function setupEventListeners() {
     showToast("➕ נוספה עבודה חדשה — העלה תמונה וערוך פרטים", "success");
   };
 
+  $("admin-multi-upload-input").onchange = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length || !db || !state.isAdmin) return;
+    setCloudStatus("syncing", `מעלה ${files.length} תמונות...`);
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const compressed = await compressImageForFirestore(files[i], 1100, 480000);
+        const newId = `proj-${Date.now()}-${i}`;
+        await setDoc(doc(db, "projects", newId), {
+          title: `עבודה חדשה #${state.projects.length + i + 1}`,
+          category: "שיפוצים",
+          location: "",
+          description: "",
+          image: compressed,
+          images: [compressed],
+          order: 0
+        });
+      }
+      setCloudStatus("online", "מסונכרן לענן ✓");
+      showToast(`✅ הועלו ${files.length} עבודות חדשות! ניתן לערוך כותרת ותיאור לכל אחת.`, "success");
+    } catch (err) {
+      showToast(`❌ שגיאה בהעלאה: ${err.message}`, "error");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
   $("admin-add-service-btn").onclick = () => {
     state.draftConfig.services.push({ id: `srv-${Date.now()}`, icon: "wrench", title: "שירות חדש", description: "" });
+    renderAdminServicesAndStats();
+  };
+  $("admin-add-stat-btn").onclick = () => {
+    state.draftConfig.stats.push({ value: "נתון חדש", label: "תיאור" });
+    renderAdminServicesAndStats();
+  };
+  $("admin-add-process-btn").onclick = () => {
+    const num = String(state.draftConfig.process.length + 1).padStart(2, "0");
+    state.draftConfig.process.push({ step: num, title: "שלב חדש", description: "" });
+    renderAdminServicesAndStats();
+  };
+  $("admin-add-why-btn").onclick = () => {
+    state.draftConfig.whyUs.push({ title: "יתרון חדש", description: "" });
     renderAdminServicesAndStats();
   };
   $("admin-add-testimonial-btn").onclick = () => {
