@@ -388,7 +388,7 @@ function renderBusinessAndHero() {
   const waHref = buildWhatsAppUrl(b.whatsappNumber, defaultWaMsg);
   const telHref = `tel:${(b.phoneClean || b.phoneDisplay || "").replace(/\D/g, "")}`;
 
-  document.title = `${b.brandFirst} ${b.brandLast} – ${b.subtitle}`;
+  document.title = "HADAD-360";
   $("brand-first").textContent = b.brandFirst || "";
   $("brand-last").textContent = b.brandLast || "";
   $("brand-subtitle").textContent = b.subtitle || "";
