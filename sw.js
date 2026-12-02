@@ -1,5 +1,5 @@
-// גרסה 1.0 (Self-Healing & Auth-Safe for GitHub Pages + Firebase)
-const CACHE_NAME = 'AviHadad-Site-v1.0';
+// גרסה  (Self-Healing & Auth-Safe for GitHub Pages + Firebase)
+const CACHE_NAME = 'AviHadad-Site-v1.3';
 
 const urlsToCache = [
   './',
