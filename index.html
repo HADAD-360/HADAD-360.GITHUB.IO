@@ -88,8 +88,9 @@
       </nav>
 
       <div class="header-actions">
+        <button type="button" id="header-install-btn" class="icon-toggle-btn header-install-btn" title="התקן אפליקציה" aria-label="התקן אפליקציה">📲</button>
         <button type="button" id="theme-toggle-btn" class="icon-toggle-btn" title="החלף מצב יום/לילה" aria-label="החלף מצב תצוגה">🌙</button>
-        <a id="header-phone-btn" href="tel:0532120390" class="btn btn-navy btn-sm">
+        <a id="header-phone-btn" href="tel:0532120390" class="btn btn-navy btn-sm btn-header-phone">
           <span>חייגו</span>
           <span class="ltr-val" id="header-phone-text">053-2120390</span>
         </a>
@@ -550,6 +551,20 @@
           <button type="button" class="btn btn-outline btn-sm" data-close-modal="admin-studio-modal">סגור</button>
           <button type="button" id="save-all-config-btn" class="btn btn-primary btn-sm">💾 שמור ופרסם שינויים לענן</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PWA Install Guide Modal -->
+  <div class="modal-backdrop" id="pwa-install-modal" role="dialog" aria-modal="true" aria-label="התקנת אפליקציית האתר">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>📲 התקנת אבי חדד כאפליקציה</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="pwa-install-modal" aria-label="סגור">✕</button>
+      </div>
+      <div class="modal-body" id="pwa-install-guide-body" style="line-height:1.7;"></div>
+      <div class="modal-footer" style="justify-content:flex-end;">
+        <button type="button" class="btn btn-primary btn-sm" data-close-modal="pwa-install-modal">הבנתי, תודה</button>
       </div>
     </div>
   </div>
