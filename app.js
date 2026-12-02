@@ -203,7 +203,7 @@ function renderBusinessAndHero() {
   $("hero-phone-num").textContent = b.phoneDisplay || "";
 
   const heroImg = $("hero-featured-img");
-  heroImg.src = h.featuredImage || "./work-deck.jpg";
+  heroImg.src = h.featuredImage || "./assets/images/work-deck.jpg";
   heroImg.alt = h.featuredCaption || `${b.brandFirst} ${b.brandLast}`;
   $("hero-featured-caption").textContent = h.featuredCaption || "";
 
@@ -290,7 +290,7 @@ function renderProjects(category = "הכל") {
   gridEl.innerHTML = state.filteredProjects.map((p, idx) => `
     <article class="project-card">
       <div class="project-thumb" data-open-lightbox="${idx}" tabindex="0" role="button" aria-label="הגדל תמונה: ${escapeHtml(p.title)}">
-        <img src="${escapeHtml(p.image || "./work-deck.jpg")}" alt="${escapeHtml(p.title)}" loading="lazy">
+        <img src="${escapeHtml(p.image || "./assets/images/work-deck.jpg")}" alt="${escapeHtml(p.title)}" loading="lazy">
         ${p.category ? `<span class="project-cat-badge">${escapeHtml(p.category)}</span>` : ""}
       </div>
       <div class="project-body">
@@ -368,7 +368,7 @@ function renderFaqs() {
 function showLightboxSlide() {
   const item = state.filteredProjects[state.lightboxIndex];
   if (!item) return;
-  $("lightbox-img").src = item.image || "./work-deck.jpg";
+  $("lightbox-img").src = item.image || "./assets/images/work-deck.jpg";
   $("lightbox-img").alt = item.title;
   $("lightbox-title").textContent = item.title;
   $("lightbox-desc").textContent = item.description || "";
@@ -612,7 +612,7 @@ function renderAdminProjectsEditor() {
         </div>
       </div>
       <div class="editor-img-row">
-        <img class="editor-thumb" src="${escapeHtml(proj.image || "./work-deck.jpg")}" alt="">
+        <img class="editor-thumb" src="${escapeHtml(proj.image || "./assets/images/work-deck.jpg")}" alt="">
         <div style="flex:1;min-width:220px;">
           <div class="form-row">
             <div class="form-group"><label>כותרת העבודה</label><input data-f="title"></div>
@@ -660,7 +660,7 @@ function renderAdminProjectsEditor() {
           category: (working.category || "שיפוצים").trim(),
           location: (working.location || "").trim(),
           description: (working.description || "").trim(),
-          image: working.image || "./work-deck.jpg",
+          image: working.image || "./assets/images/work-deck.jpg",
           order: Number(working.order ?? idx + 1)
         };
         await setDoc(doc(db, "projects", String(working.id)), payload, { merge: true });
@@ -1015,7 +1015,7 @@ function setupEventListeners() {
       category: "שיפוצים",
       location: "",
       description: "",
-      image: "./work-deck.jpg",
+      image: "./assets/images/work-deck.jpg",
       order: 0
     };
     await setDoc(doc(db, "projects", newId), newProj);
