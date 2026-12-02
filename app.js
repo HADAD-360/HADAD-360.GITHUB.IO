@@ -270,7 +270,7 @@ function renderBusinessAndHero() {
   $("hero-phone-num").textContent = b.phoneDisplay || "";
 
   const heroImg = $("hero-featured-img");
-  heroImg.src = h.featuredImage || "./assets/images/work-deck.jpg";
+  heroImg.src = h.featuredImage || "./work-deck.jpg";
   heroImg.alt = h.featuredCaption || `${b.brandFirst} ${b.brandLast}`;
   $("hero-featured-caption").textContent = h.featuredCaption || "";
 
@@ -431,11 +431,11 @@ function renderHeroSlide(index, animate = true) {
         imgEl.src = "./icon.svg";
       }
     };
-    $("hero-slide-cat").textContent = slide.category || "עבודות מהשטח";
-    $("hero-featured-caption").textContent = slide.title || "";
-    $("hero-slide-location").textContent = slide.location ? `📍 ${slide.location}` : "";
-    $("hero-slide-counter").textContent = state.heroSlides.length > 1 ? `${state.heroSlideIndex + 1} / ${state.heroSlides.length}` : "";
-    $("hero-slide-desc").textContent = slide.description || "";
+    if ($("hero-slide-cat")) $("hero-slide-cat").textContent = slide.category || "עבודות מהשטח";
+    if ($("hero-featured-caption")) $("hero-featured-caption").textContent = slide.title || "";
+    if ($("hero-slide-location")) $("hero-slide-location").textContent = slide.location ? `📍 ${slide.location}` : "";
+    if ($("hero-slide-counter")) $("hero-slide-counter").textContent = state.heroSlides.length > 1 ? `${state.heroSlideIndex + 1} / ${state.heroSlides.length}` : "";
+    if ($("hero-slide-desc")) $("hero-slide-desc").textContent = slide.description || "";
 
     const dotsHost = $("hero-dots");
     if (dotsHost) {
@@ -474,12 +474,11 @@ function restartHeroAutoplay() {
 function refreshHeroSlideshow() {
   state.heroSlides = buildHeroSlidesPool();
   const multi = state.heroSlides.length > 1;
-  $("hero-prev-btn").style.display = multi ? "flex" : "none";
-  $("hero-next-btn").style.display = multi ? "flex" : "none";
+  if ($("hero-prev-btn")) $("hero-prev-btn").style.display = multi ? "flex" : "none";
+  if ($("hero-next-btn")) $("hero-next-btn").style.display = multi ? "flex" : "none";
   renderHeroSlide(state.heroSlideIndex, false);
   restartHeroAutoplay();
 }
-
 function renderProcess() {
   $("process-grid").innerHTML = (state.config.process || []).map((p) => `
     <article class="process-card">
@@ -1282,11 +1281,13 @@ function setupEventListeners() {
   });
 
   // Hero Showcase Controls
-  $("hero-prev-btn").onclick = () => { renderHeroSlide(state.heroSlideIndex - 1); restartHeroAutoplay(); };
-  $("hero-next-btn").onclick = () => { renderHeroSlide(state.heroSlideIndex + 1); restartHeroAutoplay(); };
-  $("hero-featured-img").onclick = () => openLightboxWithList(state.heroSlides, state.heroSlideIndex);
-  $("hero-showcase").addEventListener("mouseenter", () => { state.heroPaused = true; });
-  $("hero-showcase").addEventListener("mouseleave", () => { state.heroPaused = false; });
+  if ($("hero-prev-btn")) $("hero-prev-btn").onclick = () => { renderHeroSlide(state.heroSlideIndex - 1); restartHeroAutoplay(); };
+  if ($("hero-next-btn")) $("hero-next-btn").onclick = () => { renderHeroSlide(state.heroSlideIndex + 1); restartHeroAutoplay(); };
+  if ($("hero-featured-img")) $("hero-featured-img").onclick = () => openLightboxWithList(state.heroSlides, state.heroSlideIndex);
+  if ($("hero-showcase")) {
+    $("hero-showcase").addEventListener("mouseenter", () => { state.heroPaused = true; });
+    $("hero-showcase").addEventListener("mouseleave", () => { state.heroPaused = false; });
+  }
 
   // Lightbox
   $("lightbox-close").onclick = closeLightbox;
@@ -1350,54 +1351,56 @@ function setupEventListeners() {
       category: "שיפוצים",
       location: "",
       description: "",
-      image: "./assets/images/work-deck.jpg",
+      image: "./work-deck.jpg",
       order: 0
     };
     await setDoc(doc(db, "projects", newId), newProj);
     showToast("➕ נוספה עבודה חדשה — העלה תמונה וערוך פרטים", "success");
   };
 
-  $("admin-multi-upload-input").onchange = async (e) => {
-    const files = Array.from(e.target.files || []);
-    if (!files.length || !db || !state.isAdmin) return;
-    setCloudStatus("syncing", `מעלה ${files.length} תמונות...`);
-    try {
-      for (let i = 0; i < files.length; i++) {
-        const compressed = await compressImageForFirestore(files[i], 1100, 480000);
-        const newId = `proj-${Date.now()}-${i}`;
-        await setDoc(doc(db, "projects", newId), {
-          title: `עבודה חדשה #${state.projects.length + i + 1}`,
-          category: "שיפוצים",
-          location: "",
-          description: "",
-          image: compressed,
-          images: [compressed],
-          order: 0
-        });
+  if ($("admin-multi-upload-input")) {
+    $("admin-multi-upload-input").onchange = async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length || !db || !state.isAdmin) return;
+      setCloudStatus("syncing", `מעלה ${files.length} תמונות...`);
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const compressed = await compressImageForFirestore(files[i], 1100, 480000);
+          const newId = `proj-${Date.now()}-${i}`;
+          await setDoc(doc(db, "projects", newId), {
+            title: `עבודה חדשה #${state.projects.length + i + 1}`,
+            category: "שיפוצים",
+            location: "",
+            description: "",
+            image: compressed,
+            images: [compressed],
+            order: 0
+          });
+        }
+        setCloudStatus("online", "מסונכרן לענן ✓");
+        showToast(`✅ הועלו ${files.length} עבודות חדשות! ניתן לערוך כותרת ותיאור לכל אחת.`, "success");
+      } catch (err) {
+        showToast(`❌ שגיאה בהעלאה: ${err.message}`, "error");
+      } finally {
+        e.target.value = "";
       }
-      setCloudStatus("online", "מסונכרן לענן ✓");
-      showToast(`✅ הועלו ${files.length} עבודות חדשות! ניתן לערוך כותרת ותיאור לכל אחת.`, "success");
-    } catch (err) {
-      showToast(`❌ שגיאה בהעלאה: ${err.message}`, "error");
-    } finally {
-      e.target.value = "";
-    }
-  };
+    };
+  }
 
-  $("admin-add-service-btn").onclick = () => {
+  if ($("admin-add-service-btn")) $("admin-add-service-btn").onclick = () => {
     state.draftConfig.services.push({ id: `srv-${Date.now()}`, icon: "wrench", title: "שירות חדש", description: "" });
     renderAdminServicesAndStats();
   };
-  $("admin-add-stat-btn").onclick = () => {
+  if ($("admin-add-stat-btn")) $("admin-add-stat-btn").onclick = () => {
     state.draftConfig.stats.push({ value: "נתון חדש", label: "תיאור" });
     renderAdminServicesAndStats();
   };
-  $("admin-add-process-btn").onclick = () => {
+  if ($("admin-add-process-btn")) $("admin-add-process-btn").onclick = () => {
     const num = String(state.draftConfig.process.length + 1).padStart(2, "0");
     state.draftConfig.process.push({ step: num, title: "שלב חדש", description: "" });
     renderAdminServicesAndStats();
   };
-  $("admin-add-why-btn").onclick = () => {
+  if ($("admin-add-why-btn")) $("admin-add-why-btn").onclick = () => {
     state.draftConfig.whyUs.push({ title: "יתרון חדש", description: "" });
     renderAdminServicesAndStats();
   };
@@ -1566,4 +1569,8 @@ async function boot() {
   initFirebase();
 }
 
-document.addEventListener("DOMContentLoaded", boot, { once: true });
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", boot, { once: true });
+} else {
+  boot();
+}
