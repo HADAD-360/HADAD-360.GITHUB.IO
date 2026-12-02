@@ -15,7 +15,7 @@ export const firebaseConfig = {
 export const ADMIN_EMAILS = [
   "meirhadad74@gmail.com",
   "meirhadad75@gmail.com",
-  "avihad@gmail.com"
+  "avichad@gmail.com"
 ];
 
 export function isFirebaseConfigured() {
