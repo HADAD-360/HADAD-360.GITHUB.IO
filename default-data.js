@@ -22,7 +22,7 @@ export const DEFAULT_SITE_CONFIG = {
     description: "מגבס, צבע ואינסטלציה ועד עבודות חוץ, דקים, גדרות וריצוף — כתובת אחת אמינה לבית ולעסק, עם עבודה נקייה, מחירים הוגנים ועמידה מלאה בלוחות זמנים.",
     primaryCta: "להצעת מחיר מהירה בוואטסאפ",
     secondaryCta: "צפייה בעבודות מהשטח",
-    featuredImage: "./assets/images/work-deck.jpg",
+    featuredImage: "./work-deck.jpg",
     featuredCaption: "בניית דק עץ מותאם אישית סביב עץ קיים"
   },
   stats: [
@@ -129,7 +129,7 @@ export const DEFAULT_PROJECTS = [
     category: "עבודות חוץ ודקים",
     location: "[להשלמה: עיר / יישוב]",
     description: "תכנון והקמת משטח דק עץ מרווח בחצר פרטית כולל חיתוך והתאמה מדויקת מסביב לגזע עץ קיים וגימור נקי בגובה הדשא.",
-    image: "./assets/images/work-deck.jpg"
+    image: "./work-deck.jpg"
   },
   {
     id: "proj-fence",
@@ -138,7 +138,7 @@ export const DEFAULT_PROJECTS = [
     category: "גדרות ומסגרות",
     location: "[להשלמה: עיר / יישוב]",
     description: "בניית גדר קורות עץ אופקיות המשולבות עם עמודי מתכת ושער כניסה תואם בצבע ירוק מעל חומת בטון מטויחת.",
-    image: "./assets/images/work-fence.jpg"
+    image: "./work-fence.jpg"
   },
   {
     id: "proj-walkway",
@@ -147,6 +147,6 @@ export const DEFAULT_PROJECTS = [
     category: "ריצוף ופיתוח חוץ",
     location: "[להשלמה: עיר / יישוב]",
     description: "ריצוף שביל גישה רחב באריחי אבן בהירים והקמת מדרגות כניסה בשילוב אריחי פסיפס בגווני כחול וטורקיז.",
-    image: "./assets/images/work-walkway.jpg"
+    image: "./work-walkway.jpg"
   }
 ];
