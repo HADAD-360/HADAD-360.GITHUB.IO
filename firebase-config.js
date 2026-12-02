@@ -3,19 +3,19 @@
 // =========================================================================
 
 export const firebaseConfig = {
-  apiKey: "AIzaSyCjtxb6v5KTDUR7d0cTFLVrZKDrCV4w_ps",
-  authDomain: "hadad-360.firebaseapp.com",
-  projectId: "hadad-360",
-  storageBucket: "hadad-360.firebasestorage.app",
-  messagingSenderId: "1052140034913",
-  appId: "1:1052140034913:web:1be357ad5656de9b4cc320"
+  apiKey: "PASTE_YOUR_API_KEY_HERE",
+  authDomain: "PASTE_YOUR_PROJECT.firebaseapp.com",
+  projectId: "PASTE_YOUR_PROJECT_ID",
+  storageBucket: "PASTE_YOUR_PROJECT.firebasestorage.app",
+  messagingSenderId: "PASTE_YOUR_SENDER_ID",
+  appId: "PASTE_YOUR_APP_ID"
 };
 
 // חייב להיות תואם למיילים שמוגדרים ב-firestore.rules
 export const ADMIN_EMAILS = [
   "meirhadad74@gmail.com",
   "meirhadad75@gmail.com",
-  "avichad@gmail.com"
+  "avihad@gmail.com"
 ];
 
 export function isFirebaseConfigured() {

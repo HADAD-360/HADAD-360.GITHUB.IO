@@ -1,15 +1,15 @@
-// גרסה (Self-Healing & Auth-Safe for GitHub Pages + Firebase)
-const CACHE_NAME = 'AviHadad-Site-v1.2';
+// גרסה 1.0 (Self-Healing & Auth-Safe for GitHub Pages + Firebase)
+const CACHE_NAME = 'AviHadad-Site-v1.0';
 
 const urlsToCache = [
   './',
   './index.html',
   './manifest.json',
-  './styles.css',
-  './firebase-config.js',
-  './default-data.js',
-  './app.js',
-  './icon.svg'
+  './css/styles.css',
+  './js/firebase-config.js',
+  './js/default-data.js',
+  './js/app.js',
+  './assets/icon.svg'
 ];
 
 self.addEventListener('install', event => {
