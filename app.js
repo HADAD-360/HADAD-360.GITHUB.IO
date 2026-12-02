@@ -37,11 +37,149 @@ const state = {
   unsubLeads: null,
   draftConfig: null,
   draftProjects: null,
+  cloudProjects: [],
+  cloudLoaded: false,
+  autoNumberedImages: [],
   heroSlides: [],
   heroSlideIndex: 0,
   heroTimer: null,
   heroPaused: false
 };
+
+const AUTO_IMG_REGEX = /^(\d+)\.(jpe?g|png|webp|gif|bmp|avif|jfif|svg)$/i;
+
+function getGithubRepoInfo() {
+  const host = window.location.hostname.toLowerCase();
+  if (host.endsWith(".github.io")) {
+    const owner = host.replace(".github.io", "");
+    const pathSeg = window.location.pathname.split("/").filter(Boolean)[0];
+    const repo = pathSeg && !pathSeg.includes(".") ? pathSeg : `${owner}.github.io`;
+    return { owner, repo };
+  }
+  return { owner: "HADAD-360", repo: "HADAD-360.GITHUB.IO" };
+}
+
+async function discoverNumberedImages() {
+  const { owner, repo } = getGithubRepoInfo();
+  const found = [];
+
+  const scanDir = async (dirPath = "") => {
+    const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${dirPath}`;
+    const res = await fetch(apiUrl, { headers: { Accept: "application/vnd.github+json" } });
+    if (!res.ok) throw new Error(`GitHub API ${res.status}`);
+    const items = await res.json();
+    if (!Array.isArray(items)) return;
+
+    for (const entry of items) {
+      if (entry.type === "file" && AUTO_IMG_REGEX.test(entry.name)) {
+        const num = Number(entry.name.match(AUTO_IMG_REGEX)[1]);
+        const relPath = dirPath ? `./${dirPath}/${entry.name}` : `./${entry.name}`;
+        found.push({ num, name: entry.name, path: relPath });
+      } else if (entry.type === "dir" && !dirPath && entry.name.toLowerCase() === "images") {
+        await scanDir(entry.name).catch(() => {});
+      }
+    }
+  };
+
+  try {
+    await scanDir("");
+    found.sort((a, b) => a.num - b.num);
+    state.autoNumberedImages = found;
+    fastCache.set("autoNumberedImages", found);
+    return found;
+  } catch (err) {
+    console.warn("GitHub API scan fallback:", err.message);
+    const cached = await fastCache.get("autoNumberedImages");
+    if (Array.isArray(cached) && cached.length) {
+      state.autoNumberedImages = cached;
+      return cached;
+    }
+    const exts = ["jpg", "jpeg", "png", "webp", "JPG", "PNG"];
+    const probed = [];
+    let consecutiveMisses = 0;
+    for (let n = 1; n <= 20 && consecutiveMisses < 3; n++) {
+      let matched = null;
+      for (const ext of exts) {
+        try {
+          const r = await fetch(`./${n}.${ext}`, { method: "HEAD" });
+          if (r.ok) { matched = { num: n, name: `${n}.${ext}`, path: `./${n}.${ext}` }; break; }
+        } catch {}
+      }
+      if (matched) {
+        probed.push(matched);
+        consecutiveMisses = 0;
+      } else {
+        consecutiveMisses++;
+      }
+    }
+    state.autoNumberedImages = probed;
+    if (probed.length) fastCache.set("autoNumberedImages", probed);
+    return probed;
+  }
+}
+
+function rebuildMergedProjects() {
+  const cloudAll = state.cloudProjects || [];
+  const cloudById = new Map(cloudAll.map((p) => [String(p.id), p]));
+
+  const referencedPaths = new Set();
+  cloudAll.forEach((p) => {
+    if (p.image) referencedPaths.add(String(p.image).toLowerCase());
+    if (Array.isArray(p.images)) {
+      p.images.forEach((im) => referencedPaths.add(String(im).toLowerCase()));
+    }
+  });
+
+  const visibleCloud = cloudAll.filter((p) => !p.hidden);
+  const autoExtras = [];
+
+  (state.autoNumberedImages || []).forEach((img) => {
+    const autoId = `auto-img-${img.num}`;
+    const existing = cloudById.get(autoId);
+
+    if (existing) {
+      if (!existing.hidden) {
+        const isOldSameNum = existing.image && new RegExp(`^\\./(?:images/)?${img.num}\\.[^/]+$`, "i").test(existing.image);
+        if (isOldSameNum && existing.image !== img.path) {
+          existing.image = img.path;
+          existing.images = [img.path, ...(existing.images || []).slice(1)];
+        }
+      }
+      return;
+    }
+
+    if (referencedPaths.has(img.path.toLowerCase())) return;
+
+    autoExtras.push({
+      id: autoId,
+      order: img.num,
+      title: `עבודה #${img.num}`,
+      category: "עבודות מהשטח",
+      location: "",
+      description: "",
+      image: img.path,
+      images: [img.path],
+      isAutoDetected: true
+    });
+  });
+
+  const combined = [...visibleCloud, ...autoExtras].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+
+  if (combined.length > 0) {
+    state.projects = combined;
+  } else if (cloudAll.length === 0) {
+    state.projects = structuredClone(DEFAULT_PROJECTS);
+  } else {
+    state.projects = [];
+  }
+
+  renderProjects(state.activeCategory);
+  refreshHeroSlideshow();
+  if ($("admin-studio-modal")?.classList.contains("open")) {
+    state.draftProjects = structuredClone(state.projects);
+    renderAdminProjectsEditor();
+  }
+}
 
 const DEFAULT_SECTIONS = {
   servicesEyebrow: "תחומי התמחות",
@@ -397,8 +535,12 @@ function buildHeroSlidesPool() {
       }
     });
   });
-  const uploadedOnly = pool.filter((s) => s.image.startsWith("data:image/") || s.image.startsWith("http"));
-  const finalPool = uploadedOnly.length ? uploadedOnly : pool;
+  const realImages = pool.filter((s) =>
+    s.image.startsWith("data:image/") ||
+    s.image.startsWith("http") ||
+    /^\.\/(?:images\/)?\d+\./i.test(s.image)
+  );
+  const finalPool = realImages.length ? realImages : pool;
   if (!finalPool.length) {
     const h = state.config.hero || DEFAULT_SITE_CONFIG.hero;
     finalPool.push({
@@ -613,24 +755,15 @@ function initFirebase() {
       setCloudStatus("offline", "עובד ממטמון מקומי");
     });
 
-    // 2. האזנה חיה לגלריית העבודות (טוען הכל ללא סינון שדה order)
+    // 2. האזנה חיה לגלריית העבודות + מיזוג אוטומטי עם תמונות ממוספרות מהגיטהאב
     onSnapshot(collection(db, "projects"), (snap) => {
-      if (!snap.empty) {
-        state.projects = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-        fastCache.set("projects", state.projects);
-        renderProjects(state.activeCategory);
-        refreshHeroSlideshow();
-        if ($("admin-studio-modal").classList.contains("open")) {
-          state.draftProjects = structuredClone(state.projects);
-          renderAdminProjectsEditor();
-        }
-      }
+      state.cloudLoaded = true;
+      state.cloudProjects = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      fastCache.set("cloudProjects", state.cloudProjects);
+      rebuildMergedProjects();
     }, (err) => {
       console.warn("projects snapshot error:", err.message);
     });
-
     // 3. האזנה למצב התחברות מנהל
     onAuthStateChanged(auth, (user) => {
       state.user = user;
@@ -816,7 +949,8 @@ async function persistSingleProject(proj, fallbackOrder = 1) {
     description: (proj.description || "").trim(),
     image: imgs[0] || "./work-deck.jpg",
     images: imgs,
-    order: Number(proj.order ?? fallbackOrder)
+    order: Number(proj.order ?? fallbackOrder),
+    hidden: false
   };
   await setDoc(doc(db, "projects", String(proj.id)), payload, { merge: true });
 }
@@ -832,7 +966,7 @@ function renderAdminProjectsEditor() {
     card.className = "editor-card";
     card.innerHTML = `
       <div class="editor-card-head">
-        <strong>עבודה #${idx + 1}: ${escapeHtml(proj.title || "ללא כותרת")} (${imgs.length} תמונות)</strong>
+        <strong>עבודה #${idx + 1}: ${escapeHtml(proj.title || "ללא כותרת")} (${imgs.length} תמונות) ${proj.isAutoDetected ? '<span class="badge-pill" style="background:var(--gold);color:var(--navy-deep);margin-right:6px;">🆕 ממתין לעריכה</span>' : ""}</strong>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button type="button" class="btn btn-outline btn-xs" data-move="-1">↑</button>
           <button type="button" class="btn btn-outline btn-xs" data-move="1">↓</button>
@@ -889,7 +1023,7 @@ function renderAdminProjectsEditor() {
 
     card.querySelectorAll("[data-f]").forEach((inp) => {
       inp.value = proj[inp.dataset.f] || "";
-      inp.oninput = () => { proj[inp.dataset.f] = inp.value; };
+      inp.oninput = () => { proj[inp.dataset.f] = inp.value; proj._dirty = true; };
     });
 
     card.querySelector("[data-upload-proj]").onchange = async (e) => {
@@ -935,15 +1069,23 @@ function renderAdminProjectsEditor() {
     };
 
     card.querySelector("[data-del-proj]").onclick = async () => {
-      if (!confirm(`למחוק את העבודה "${proj.title}" לצמיתות?`)) return;
+      if (!confirm(`למחוק את העבודה "${proj.title}" מהאתר?`)) return;
       try {
-        await deleteDoc(doc(db, "projects", String(proj.id)));
-        state.projects = state.projects.filter((p) => p.id !== proj.id);
-        state.draftProjects = state.projects;
-        renderProjects(state.activeCategory);
-        refreshHeroSlideshow();
-        renderAdminProjectsEditor();
-        showToast("🗑️ העבודה נמחקה מהאתר", "success");
+        if (String(proj.id).startsWith("auto-img-")) {
+          await setDoc(doc(db, "projects", String(proj.id)), {
+            title: "[הוסתר]",
+            category: "",
+            location: "",
+            description: "",
+            image: "",
+            images: [],
+            order: 9999,
+            hidden: true
+          });
+        } else {
+          await deleteDoc(doc(db, "projects", String(proj.id)));
+        }
+        showToast("🗑️ העבודה הוסרה מהאתר", "success");
       } catch (err) {
         showToast(`❌ המחיקה נכשלה: ${err.message}`, "error");
       }
@@ -955,10 +1097,12 @@ function renderAdminProjectsEditor() {
         if (targetIdx < 0 || targetIdx >= list.length) return;
         const a = list[idx];
         const b = list[targetIdx];
-        const batch = writeBatch(db);
-        batch.set(doc(db, "projects", String(a.id)), { order: targetIdx + 1 }, { merge: true });
-        batch.set(doc(db, "projects", String(b.id)), { order: idx + 1 }, { merge: true });
-        await batch.commit();
+        a.order = targetIdx + 1;
+        b.order = idx + 1;
+        await Promise.all([
+          persistSingleProject(a, targetIdx + 1),
+          persistSingleProject(b, idx + 1)
+        ]);
         showToast("✅ סדר העבודות עודכן", "success");
       };
     });
@@ -1191,7 +1335,10 @@ async function saveAllConfigToCloud() {
     await setDoc(doc(db, "siteConfig", "main"), state.draftConfig);
     if (Array.isArray(state.draftProjects)) {
       for (let i = 0; i < state.draftProjects.length; i++) {
-        await persistSingleProject(state.draftProjects[i], i + 1);
+        const p = state.draftProjects[i];
+        if (!p.isAutoDetected || p._dirty) {
+          await persistSingleProject(p, i + 1);
+        }
       }
     }
     setCloudStatus("online", "מסונכרן לענן ✓");
@@ -1572,15 +1719,21 @@ async function boot() {
   setupEventListeners();
 
   // טעינה מיידית ממטמון מקומי (אם קיים) או מברירת המחדל
-  const [cachedCfg, cachedProjs] = await Promise.all([
+  const [cachedCfg, cachedCloud, cachedAuto] = await Promise.all([
     fastCache.get("config"),
-    fastCache.get("projects")
+    fastCache.get("cloudProjects"),
+    fastCache.get("autoNumberedImages")
   ]);
   if (cachedCfg) state.config = { ...structuredClone(DEFAULT_SITE_CONFIG), ...cachedCfg };
-  if (Array.isArray(cachedProjs) && cachedProjs.length) state.projects = cachedProjs;
+  if (Array.isArray(cachedCloud)) state.cloudProjects = cachedCloud;
+  if (Array.isArray(cachedAuto)) state.autoNumberedImages = cachedAuto;
 
   renderAllPublicSections();
+  rebuildMergedProjects();
   initFirebase();
+
+  // איתור אוטומטי של כל תמונה ממוספרת (1.jpg, 2.png, 3.webp...) שהועלתה לגיטהאב
+  discoverNumberedImages().then(() => rebuildMergedProjects());
 }
 
 if (document.readyState === "loading") {
