@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0F2138">
+  <title>אבי חדד – שיפוצים | גבס, צבע, אינסטלציה, השבחה ואחזקת מבנים</title>
+  <meta name="description" content="אבי חדד שיפוצים – עבודות גבס, צבע, אינסטלציה, השבחת מבנים, אחזקת מבנים ועבודות חוץ (דקים, גדרות וריצוף). מקצועיות, אמינות, תוצאה. מחירים הוגנים ועמידה בלוחות זמנים.">
+  <meta name="robots" content="index, follow">
+
+  <!-- PWA & Mobile App Support -->
+  <link rel="manifest" href="./manifest.json">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg">
+  <link rel="apple-touch-icon" href="./assets/icon.png">
+
+  <!-- Open Graph / WhatsApp Preview -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="אבי חדד – שיפוצים, השבחה ואחזקת מבנים">
+  <meta property="og:description" content="עבודות גבס, צבע, אינסטלציה, השבחה ואחזקת מבנים, דקים וגדרות. מקצועיות, אמינות, תוצאה. חייגו 053-2120390.">
+  <meta property="og:image" content="./assets/images/work-deck.jpg">
+  <meta property="og:locale" content="he_IL">
+
+  <!-- Fast Preconnects (Fonts + Firebase) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js">
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js">
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js">
+
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/styles.css">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "HomeAndConstructionBusiness",
+    "name": "אבי חדד – שיפוצים",
+    "description": "עבודות גבס, עבודות צבע, אינסטלציה, השבחת מבנים, אחזקת מבנים ועבודות חוץ.",
+    "telephone": "+972-53-212-0390",
+    "email": "avihad@gmail.com"
+  }
+  </script>
+</head>
+<body>
+  <a href="#main-content" class="skip-link">דלג לתוכן המרכזי</a>
+
+  <!-- Admin Top Bar (מופיע רק לאחר התחברות מנהל מאומת) -->
+  <div id="admin-bar" class="admin-bar" hidden>
+    <div class="container admin-bar-inner">
+      <div class="admin-status-group">
+        <span class="sync-dot online" id="cloud-sync-dot"></span>
+        <strong id="admin-user-label">מצב ניהול</strong>
+        <span id="cloud-sync-label" style="opacity:0.85;font-size:0.84rem;">מסונכרן לענן ✓</span>
+      </div>
+      <div class="admin-bar-actions">
+        <button type="button" id="open-admin-studio-btn" class="btn btn-primary btn-xs">
+          ✏️ ערוך אתר ותמונות
+          <span id="new-leads-badge" class="badge-pill" hidden>0</span>
+        </button>
+        <button type="button" id="admin-logout-btn" class="btn btn-outline-light btn-xs">🚪 התנתק</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="site-header" id="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand-logo" aria-label="אבי חדד שיפוצים - דף הבית">
+        <img src="./assets/icon.svg" alt="" class="brand-mark" width="46" height="46">
+        <div class="brand-text">
+          <span class="brand-title"><span id="brand-first">אבי</span> <span id="brand-last" class="gold-accent">חדד</span></span>
+          <span class="brand-sub" id="brand-subtitle">שיפוצים, השבחה ואחזקת מבנים</span>
+        </div>
+      </a>
+
+      <nav class="main-nav" id="main-nav" aria-label="תפריט ראשי">
+        <a href="#services">שירותים</a>
+        <a href="#projects">עבודות</a>
+        <a href="#process">איך עובדים</a>
+        <a href="#testimonials">המלצות</a>
+        <a href="#faq">שאלות נפוצות</a>
+        <a href="#contact">יצירת קשר</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" id="theme-toggle-btn" class="icon-toggle-btn" title="החלף מצב יום/לילה" aria-label="החלף מצב תצוגה">🌙</button>
+        <a id="header-phone-btn" href="tel:0532120390" class="btn btn-navy btn-sm">
+          <span>חייגו</span>
+          <span class="ltr-val" id="header-phone-text">053-2120390</span>
+        </a>
+        <a id="header-wa-btn" href="https://wa.me/972532120390" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-sm btn-header-wa">וואטסאפ</a>
+        <button type="button" class="menu-toggle" id="menu-toggle" aria-label="פתח תפריט" aria-expanded="false" aria-controls="main-nav">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <!-- Hero -->
+    <section class="hero" id="top">
+      <div class="container hero-grid">
+        <div>
+          <div class="hero-top-badges">
+            <div class="hero-badge" id="hero-badge">מקצועיות • אמינות • תוצאה</div>
+            <button type="button" id="install-pwa-btn" class="install-pwa-btn">⬇️ התקן ככרטיס ביקור</button>
+          </div>
+          <h1 id="hero-headline">שיפוצים, השבחה ואחזקת מבנים ברמת גימור גבוהה</h1>
+          <p class="hero-desc" id="hero-description"></p>
+          <div class="hero-promise">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#C69749" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+            <span id="hero-promise-text">מחירים הוגנים ועמידה בלוחות זמנים.</span>
+          </div>
+          <div class="hero-ctas">
+            <a id="hero-wa-cta" href="https://wa.me/972532120390" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg">להצעת מחיר מהירה בוואטסאפ</a>
+            <a id="hero-secondary-cta" href="#projects" class="btn btn-outline-light btn-lg">צפייה בעבודות מהשטח</a>
+          </div>
+          <a id="hero-phone-link" href="tel:0532120390" class="hero-phone-direct">
+            מעדיפים לדבר ישירות? חייגו לאבי: <strong id="hero-phone-num">053-2120390</strong>
+          </a>
+        </div>
+
+        <div>
+          <div class="hero-card">
+            <img id="hero-featured-img" src="./assets/images/work-deck.jpg" alt="עבודת שיפוץ ודק עץ של אבי חדד" loading="eager">
+            <div class="hero-card-caption" id="hero-featured-caption">בניית דק עץ מותאם אישית סביב עץ קיים</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Trust Stats -->
+    <section class="stats-section" aria-label="נתוני אמון">
+      <div class="container">
+        <div class="stats-grid" id="stats-grid"></div>
+      </div>
+    </section>
+
+    <!-- Services -->
+    <section class="section" id="services">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">תחומי התמחות</span>
+          <h2>השירותים שלנו</h2>
+          <p>כל עבודות השיפוץ, התחזוקה ופיתוח החוץ בביצוע מקצועי וישיר, ללא פערי תיווך.</p>
+        </div>
+        <div class="services-grid" id="services-grid"></div>
+      </div>
+    </section>
+
+    <!-- Portfolio -->
+    <section class="section section-alt" id="projects">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">תיק עבודות</span>
+          <h2>עבודות נבחרות מהשטח</h2>
+          <p>הצצה לפרויקטים שביצענו — לחצו על כל תמונה להגדלה ולפרטים נוספים.</p>
+        </div>
+        <div class="filter-bar" id="project-filters" role="tablist" aria-label="סינון עבודות לפי קטגוריה"></div>
+        <div class="projects-grid" id="projects-grid"></div>
+      </div>
+    </section>
+
+    <!-- Process -->
+    <section class="section section-navy" id="process">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">תהליך מסודר ושקוף</span>
+          <h2>איך זה עובד?</h2>
+          <p>ארבעה שלבים פשוטים מהשיחה הראשונה ועד לתוצאה שחיכיתם לה.</p>
+        </div>
+        <div class="process-grid" id="process-grid"></div>
+      </div>
+    </section>
+
+    <!-- Why Us -->
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">הערך המוסף שלנו</span>
+          <h2>למה לבחור באבי חדד?</h2>
+          <p id="why-slogan">מקצועיות, אמינות, תוצאה.</p>
+        </div>
+        <div class="why-grid" id="why-grid"></div>
+      </div>
+    </section>
+
+    <!-- Testimonials -->
+    <section class="section section-alt" id="testimonials">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">לקוחות ממליצים</span>
+          <h2>מה אומרים הלקוחות</h2>
+          <p>השקט הנפשי שלכם הוא כרטיס הביקור הכי טוב שלנו.</p>
+        </div>
+        <div class="testimonials-grid" id="testimonials-grid"></div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">מידע חשוב</span>
+          <h2>שאלות נפוצות</h2>
+          <p>תשובות קצרות לשאלות שלקוחות שואלים לפני שמתחילים עבודה.</p>
+        </div>
+        <div class="faq-list" id="faq-list"></div>
+      </div>
+    </section>
+
+    <!-- Contact -->
+    <section class="section section-alt" id="contact">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">דברו איתנו</span>
+          <h2>רוצים הצעת מחיר הוגנת?</h2>
+          <p>השאירו פרטים בטופס או שלחו הודעה ישירה בוואטסאפ ונחזור אליכם בהקדם.</p>
+        </div>
+
+        <div class="contact-grid">
+          <div class="contact-info-card">
+            <h3>פרטי התקשרות ישירים</h3>
+            <p>זמינים לייעוץ ראשוני, הצעות מחיר ותיאום פגישה בשטח.</p>
+            <ul class="contact-list">
+              <li>
+                <div class="contact-list-icon" aria-hidden="true">📞</div>
+                <div class="contact-list-text">
+                  <span>טלפון ישיר</span>
+                  <a id="contact-phone-link" href="tel:0532120390" class="ltr-val">053-2120390</a>
+                </div>
+              </li>
+              <li>
+                <div class="contact-list-icon" aria-hidden="true">💬</div>
+                <div class="contact-list-text">
+                  <span>וואטסאפ (לשליחת תמונות והצעת מחיר מהירה)</span>
+                  <a id="contact-wa-link" href="https://wa.me/972532120390" target="_blank" rel="noopener noreferrer">שליחת הודעה בוואטסאפ</a>
+                </div>
+              </li>
+              <li>
+                <div class="contact-list-icon" aria-hidden="true">✉️</div>
+                <div class="contact-list-text">
+                  <span>דוא"ל</span>
+                  <a id="contact-email-link" href="mailto:avihad@gmail.com" class="ltr-val">avihad@gmail.com</a>
+                </div>
+              </li>
+              <li>
+                <div class="contact-list-icon" aria-hidden="true">📍</div>
+                <div class="contact-list-text">
+                  <span>אזור שירות</span>
+                  <strong id="contact-area"></strong>
+                </div>
+              </li>
+              <li>
+                <div class="contact-list-icon" aria-hidden="true">🕒</div>
+                <div class="contact-list-text">
+                  <span>שעות פעילות</span>
+                  <strong id="contact-hours"></strong>
+                </div>
+              </li>
+            </ul>
+            <div id="social-links" style="display:flex;gap:10px;flex-wrap:wrap;"></div>
+          </div>
+
+          <div class="contact-form-card">
+            <h3>בקשה להצעת מחיר</h3>
+            <p>מלאו כמה פרטים קצרים — ניתן לשלוח ישירות בוואטסאפ או להשאיר פנייה באתר.</p>
+            <form id="lead-form" novalidate>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="lead-name">שם מלא *</label>
+                  <input type="text" id="lead-name" required placeholder="השם שלך">
+                </div>
+                <div class="form-group">
+                  <label for="lead-phone">טלפון *</label>
+                  <input type="tel" id="lead-phone" required placeholder="050-0000000" dir="ltr">
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="lead-service">סוג העבודה</label>
+                  <select id="lead-service"></select>
+                </div>
+                <div class="form-group">
+                  <label for="lead-city">עיר / יישוב</label>
+                  <input type="text" id="lead-city" placeholder="היכן ממוקם הנכס?">
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="lead-details">תיאור קצר של העבודה</label>
+                <textarea id="lead-details" rows="4" placeholder="ספרו בקצרה מה תרצו לבצע, מתי מתאים לכם ומה חשוב שנדע..."></textarea>
+              </div>
+              <div class="form-actions">
+                <button type="button" id="send-wa-btn" class="btn btn-whatsapp">💬 שליחה מהירה בוואטסאפ</button>
+                <button type="submit" id="send-form-btn" class="btn btn-navy">📩 השארת פנייה</button>
+              </div>
+              <div id="form-status" class="form-status" role="status" aria-live="polite"></div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong id="footer-brand" style="color:#fff">אבי חדד – שיפוצים</strong>
+        <span style="margin-inline:8px;opacity:0.4">|</span>
+        <span id="footer-year"></span>
+      </div>
+      <div class="footer-links">
+        <a href="#services">שירותים</a>
+        <a href="#projects">עבודות</a>
+        <a href="#contact">יצירת קשר</a>
+        <button type="button" id="open-admin-entry-btn" class="admin-trigger-btn">🔐 ניהול אתר</button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Floating WhatsApp (Desktop) -->
+  <a id="floating-wa" class="floating-wa" href="https://wa.me/972532120390" target="_blank" rel="noopener noreferrer" aria-label="שלח הודעה בוואטסאפ לאבי חדד">
+    <svg width="30" height="30" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+      <path d="M16.01 3.2c-7.07 0-12.8 5.73-12.8 12.8 0 2.25.59 4.45 1.71 6.39L3.1 28.9l6.7-1.76a12.75 12.75 0 0 0 6.21 1.61h.01c7.06 0 12.8-5.73 12.8-12.8 0-3.42-1.33-6.64-3.75-9.05A12.72 12.72 0 0 0 16.01 3.2zm7.49 18.08c-.31.88-1.83 1.68-2.54 1.79-.65.1-1.48.14-2.39-.15-.55-.18-1.26-.41-2.16-.8-3.8-1.64-6.28-5.47-6.47-5.72-.19-.25-1.54-2.05-1.54-3.91 0-1.86.98-2.77 1.32-3.15.35-.38.76-.47 1.01-.47.25 0 .51 0 .73.01.24.01.55-.09.86.66.31.76 1.07 2.61 1.16 2.8.09.19.16.41.03.66-.13.25-.19.41-.38.63-.19.22-.4.49-.57.66-.19.19-.39.39-.17.77.22.38.98 1.62 2.11 2.62 1.45 1.29 2.67 1.69 3.05 1.88.38.19.6.16.82-.09.22-.25.95-1.1 1.2-1.48.25-.38.51-.31.85-.19.35.13 2.21 1.04 2.59 1.23.38.19.63.28.72.44.09.16.09.92-.22 1.8z"/>
+    </svg>
+  </a>
+
+  <!-- Mobile Sticky Action Bar -->
+  <div class="mobile-sticky-bar" aria-label="יצירת קשר מהירה">
+    <a id="mobile-call-btn" href="tel:0532120390" class="btn btn-navy">📞 חייגו עכשיו</a>
+    <a id="mobile-wa-btn" href="https://wa.me/972532120390" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp">💬 וואטסאפ</a>
+  </div>
+
+  <!-- Lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="תצוגת תמונה מוגדלת">
+    <button type="button" class="lightbox-close" id="lightbox-close" aria-label="סגור">✕</button>
+    <button type="button" class="lightbox-nav lightbox-prev" id="lightbox-prev" aria-label="תמונה קודמת">›</button>
+    <button type="button" class="lightbox-nav lightbox-next" id="lightbox-next" aria-label="תמונה הבאה">‹</button>
+    <div class="lightbox-content">
+      <img id="lightbox-img" src="" alt="">
+      <div class="lightbox-caption">
+        <h3 id="lightbox-title"></h3>
+        <p id="lightbox-desc"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Login Modal -->
+  <div class="modal-backdrop" id="admin-login-modal" role="dialog" aria-modal="true" aria-label="התחברות לניהול האתר">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>🔐 כניסה לניהול האתר</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="admin-login-modal" aria-label="סגור">✕</button>
+      </div>
+      <div class="modal-body" style="text-align:center;">
+        <p style="margin-top:0;color:var(--text-muted);">
+          הגישה לעריכת תמונות, תיאורי עבודות, פרטים אישיים ופניות לקוחות פתוחה אך ורק לחשבונות Google המורשים.
+        </p>
+        <div id="admin-login-warning" style="display:none;margin-bottom:14px;padding:12px;border-radius:10px;background:rgba(217,56,56,0.12);color:#EF4444;font-size:0.9rem;font-weight:600;"></div>
+        <button type="button" id="google-admin-login-btn" class="google-btn">
+          <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="20" height="20" alt="" style="background:#fff;border-radius:50%;padding:2px;">
+          <span>התחברות מאובטחת עם Google</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Studio Modal (Full CMS inside the site) -->
+  <div class="modal-backdrop" id="admin-studio-modal" role="dialog" aria-modal="true" aria-label="עורך תוכן האתר">
+    <div class="modal-box modal-xl">
+      <div class="modal-header">
+        <h3>🛠️ מערכת ניהול חיה – אבי חדד שיפוצים</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="admin-studio-modal" aria-label="סגור">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="admin-tabs" role="tablist">
+          <button type="button" class="admin-tab-btn active" data-admin-tab="panel-projects">🖼️ עבודות ותמונות</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-business">👤 פרטים אישיים ופתיחה</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-services">🔧 שירותים ונתונים</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-trust">⭐ המלצות ושאלות</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-leads">📩 פניות לקוחות <span id="tab-leads-count" class="badge-pill" hidden>0</span></button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-backup">💾 גיבוי</button>
+        </div>
+
+        <!-- Projects Panel -->
+        <div class="admin-panel active" id="panel-projects">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+            <p style="margin:0;color:var(--text-muted);font-size:0.92rem;">כל תמונה שמועלית מהטלפון או מהמחשב עוברת כיווץ אוטומטי ונשמרת מיד בענן.</p>
+            <button type="button" id="admin-add-project-btn" class="btn btn-primary btn-sm">+ הוסף עבודה חדשה</button>
+          </div>
+          <div id="admin-projects-list"></div>
+        </div>
+
+        <!-- Business & Hero Panel -->
+        <div class="admin-panel" id="panel-business">
+          <div class="editor-card">
+            <h4 style="margin:0 0 12px;">פרטי בעל העסק והתקשרות</h4>
+            <div class="form-row">
+              <div class="form-group"><label>שם פרטי בלוגו</label><input id="ed-brandFirst"></div>
+              <div class="form-group"><label>שם משפחה (זהב)</label><input id="ed-brandLast"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>תת-כותרת בלוגו</label><input id="ed-subtitle"></div>
+              <div class="form-group"><label>שם בעל העסק</label><input id="ed-ownerName"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>טלפון לתצוגה</label><input id="ed-phoneDisplay" dir="ltr"></div>
+              <div class="form-group"><label>וואטסאפ (972 בלי +)</label><input id="ed-whatsappNumber" dir="ltr"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>דוא"ל</label><input id="ed-email" dir="ltr"></div>
+              <div class="form-group"><label>סלוגן</label><input id="ed-slogan"></div>
+            </div>
+            <div class="form-group"><label>שורת הבטחה</label><input id="ed-promise"></div>
+            <div class="form-row">
+              <div class="form-group"><label>אזור שירות</label><input id="ed-serviceArea"></div>
+              <div class="form-group"><label>שעות פעילות</label><input id="ed-workingHours"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>פייסבוק (אופציונלי)</label><input id="ed-facebookUrl" dir="ltr"></div>
+              <div class="form-group"><label>אינסטגרם (אופציונלי)</label><input id="ed-instagramUrl" dir="ltr"></div>
+            </div>
+            <div class="form-group">
+              <label>כתובת Formspree (אופציונלי — אם רוצים גם עותק למייל אוטומטית בנוסף לתיבת הפניות בענן)</label>
+              <input id="ed-formspreeEndpoint" dir="ltr" placeholder="https://formspree.io/f/xxxxxx">
+            </div>
+          </div>
+
+          <div class="editor-card">
+            <h4 style="margin:0 0 12px;">אזור פתיחה עליון (Hero)</h4>
+            <div class="form-group"><label>תגית עליונה</label><input id="ed-hero-badge"></div>
+            <div class="form-group"><label>כותרת ראשית</label><input id="ed-hero-headline"></div>
+            <div class="form-group"><label>תיאור</label><textarea id="ed-hero-description" rows="3"></textarea></div>
+            <div class="form-row">
+              <div class="form-group"><label>טקסט כפתור ראשי</label><input id="ed-hero-primaryCta"></div>
+              <div class="form-group"><label>טקסט כפתור משני</label><input id="ed-hero-secondaryCta"></div>
+            </div>
+            <div class="form-group"><label>כיתוב על התמונה הראשית</label><input id="ed-hero-featuredCaption"></div>
+            <div class="editor-img-row">
+              <img id="ed-hero-img-preview" class="editor-thumb" src="" alt="">
+              <div style="flex:1;min-width:200px;">
+                <div class="form-group"><label>נתיב או קישור תמונה ראשית</label><input id="ed-hero-featuredImage" dir="ltr"></div>
+                <label class="btn btn-outline btn-sm">
+                  📸 העלה תמונה ראשית מהמכשיר
+                  <input type="file" id="ed-hero-img-file" accept="image/*" hidden>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Services & Stats Panel -->
+        <div class="admin-panel" id="panel-services">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h4 style="margin:0;">שירותים</h4>
+            <button type="button" id="admin-add-service-btn" class="btn btn-primary btn-sm">+ הוסף שירות</button>
+          </div>
+          <div id="admin-services-list"></div>
+
+          <h4 style="margin:22px 0 12px;">קוביות אמון ונתונים</h4>
+          <div id="admin-stats-list"></div>
+        </div>
+
+        <!-- Testimonials & FAQ Panel -->
+        <div class="admin-panel" id="panel-trust">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h4 style="margin:0;">המלצות לקוחות</h4>
+            <button type="button" id="admin-add-testimonial-btn" class="btn btn-primary btn-sm">+ הוסף המלצה</button>
+          </div>
+          <div id="admin-testimonials-list"></div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px;">
+            <h4 style="margin:0;">שאלות נפוצות</h4>
+            <button type="button" id="admin-add-faq-btn" class="btn btn-primary btn-sm">+ הוסף שאלה</button>
+          </div>
+          <div id="admin-faqs-list"></div>
+        </div>
+
+        <!-- Leads Inbox Panel -->
+        <div class="admin-panel" id="panel-leads">
+          <p style="margin-top:0;color:var(--text-muted);font-size:0.92rem;">כל פנייה שמתקבלת מהטופס באתר מופיעה כאן בזמן אמת (נגיש למנהלים בלבד).</p>
+          <div id="admin-leads-list"></div>
+        </div>
+
+        <!-- Backup Panel -->
+        <div class="admin-panel" id="panel-backup">
+          <div class="editor-card">
+            <h4 style="margin:0 0 10px;">ייצוא, ייבוא ואתחול נתונים</h4>
+            <p style="color:var(--text-muted);font-size:0.92rem;">מומלץ לשמור גיבוי JSON מדי פעם. ניתן גם לשחזר או לאפס את הענן לברירת המחדל.</p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button type="button" id="export-backup-btn" class="btn btn-navy btn-sm">📤 הורד גיבוי JSON מלא</button>
+              <label class="btn btn-outline btn-sm">
+                📥 ייבוא גיבוי JSON לענן
+                <input type="file" id="import-backup-file" accept=".json" hidden>
+              </label>
+              <button type="button" id="seed-default-cloud-btn" class="btn btn-outline btn-sm">☁️ טען נתוני פתיחה לענן</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span style="font-size:0.85rem;color:var(--text-muted);">השינויים יישמרו ב-Cloud Firestore ויתעדכנו מיד אצל כל הגולשים.</span>
+        <div style="display:flex;gap:10px;">
+          <button type="button" class="btn btn-outline btn-sm" data-close-modal="admin-studio-modal">סגור</button>
+          <button type="button" id="save-all-config-btn" class="btn btn-primary btn-sm">💾 שמור ופרסם שינויים לענן</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
