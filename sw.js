@@ -1,15 +1,15 @@
-// גרסה  (Self-Healing & Auth-Safe for GitHub Pages + Firebase)
-const CACHE_NAME = 'AviHadad-Site-v1.3';
+// גרסה 1.5 (Self-Healing & Auth-Safe for GitHub Pages + Firebase)
+const CACHE_NAME = 'AviHadad-Site-v1.5';
 
 const urlsToCache = [
   './',
   './index.html',
   './manifest.json',
-  './css/styles.css',
-  './js/firebase-config.js',
-  './js/default-data.js',
-  './js/app.js',
-  './assets/icon.svg'
+  './styles.css',
+  './firebase-config.js',
+  './default-data.js',
+  './app.js',
+  './icon.svg'
 ];
 
 self.addEventListener('install', event => {
@@ -65,17 +65,16 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // חוק ברזל מס' 3: קבצים סטטיים ותמונות בשיטת Stale-While-Revalidate (מהירות בזק)
+  // חוק ברזל מס' 3: קבצים סטטיים בשיטת Network First בטוחה (מונעת קריסת CSS/JS ברשתות עם VPN)
   event.respondWith(
-    caches.match(event.request).then(cachedResponse => {
-      const fetchPromise = fetch(event.request).then(networkResponse => {
+    fetch(event.request)
+      .then(networkResponse => {
         if (networkResponse && networkResponse.status === 200) {
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, networkResponse.clone()));
+          const clone = networkResponse.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
         }
         return networkResponse;
-      }).catch(() => {});
-
-      return cachedResponse || fetchPromise;
-    })
+      })
+      .catch(() => caches.match(event.request))
   );
 });
