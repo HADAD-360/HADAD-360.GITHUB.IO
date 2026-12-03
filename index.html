@@ -88,11 +88,9 @@
       </nav>
 
       <div class="header-actions">
-        <button type="button" id="header-share-btn" class="btn btn-outline btn-sm btn-header-share" title="שתף את האתר" aria-label="שתף את האתר">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-          <span class="share-label">שתף</span>
+        <button type="button" id="header-share-btn" class="icon-toggle-btn" title="שתף את האתר" aria-label="שתף את האתר">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
         </button>
-        <button type="button" id="header-install-btn" class="icon-toggle-btn header-install-btn" title="התקן אפליקציה" aria-label="התקן אפליקציה">📲</button>
         <button type="button" id="theme-toggle-btn" class="icon-toggle-btn" title="החלף מצב יום/לילה" aria-label="החלף מצב תצוגה">🌙</button>
         <a id="header-phone-btn" href="tel:0532120390" class="btn btn-navy btn-sm btn-header-phone">
           <span>חייגו</span>
@@ -554,42 +552,58 @@
               המערכת תומכת במספר מנועים חינמיים במקביל עם גיבוי אוטומטי. המפתחות נשמרים <strong>בדפדפן שלך בלבד</strong> (לא עולים לענן).
               גם בלי להכניס מפתח — פועל גיבוי חינמי אוטומטי. הכנסת מפתח חינמי מ-Google Gemini או Groq מאיצה פי 5 ומאפשרת ל-AI <strong>לראות את התמונות שהעלית</strong> ולתאר אותן לבד.
             </p>
+            <div class="form-group">
+              <label for="ai-provider-select">מנוע ראשי מועדף</label>
+              <select id="ai-provider-select">
+                <option value="auto">🔄 אוטומטי (מנסה את כל הזמינים בגיבוי)</option>
+                <option value="gemini">🔹 Google Gemini (חינמי + קורא תמונות!)</option>
+                <option value="groq">⚡ Groq – Llama 3.3 (חינמי ומהיר מאוד)</option>
+                <option value="openrouter">🌐 OpenRouter (מודלים חינמיים)</option>
+                <option value="grok">✖️ xAI Grok (אם יש מפתח)</option>
+                <option value="openai">💬 ChatGPT / OpenAI (אם יש מפתח)</option>
+                <option value="free">🆓 חינמי ללא מפתח (Pollinations)</option>
+              </select>
+            </div>
+
             <div class="form-row">
               <div class="form-group">
-                <label for="ai-provider-select">מנוע ראשי מועדף</label>
-                <select id="ai-provider-select">
-                  <option value="auto">🔄 אוטומטי (מנסה את כל הזמינים בגיבוי)</option>
-                  <option value="gemini">🔹 Google Gemini (חינמי + קורא תמונות!)</option>
-                  <option value="groq">⚡ Groq – Llama 3.3 (חינמי ומהיר מאוד)</option>
-                  <option value="openrouter">🌐 OpenRouter (מודלים חינמיים)</option>
-                  <option value="grok">✖️ xAI Grok (אם יש מפתח)</option>
-                  <option value="openai">💬 ChatGPT / OpenAI (אם יש מפתח)</option>
-                  <option value="free">🆓 חינמי ללא מפתח (Pollinations)</option>
-                </select>
+                <label for="ai-key-gemini">🔹 Google Gemini (חינמי + קורא תמונות)</label>
+                <div class="api-key-row">
+                  <input type="password" id="ai-key-gemini" dir="ltr" placeholder="הדבק מפתח AIza...">
+                  <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs api-key-btn">🔑 קבל מפתח</a>
+                </div>
               </div>
               <div class="form-group">
-                <label for="ai-key-gemini">מפתח Google Gemini (<a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--gold);text-decoration:underline;">הפקה חינם</a>)</label>
-                <input type="password" id="ai-key-gemini" dir="ltr" placeholder="AIza...">
+                <label for="ai-key-groq">⚡ Groq – Llama 3.3 (חינמי ומהיר)</label>
+                <div class="api-key-row">
+                  <input type="password" id="ai-key-groq" dir="ltr" placeholder="הדבק מפתח gsk_...">
+                  <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs api-key-btn">🔑 קבל מפתח</a>
+                </div>
               </div>
             </div>
+
             <div class="form-row">
               <div class="form-group">
-                <label for="ai-key-groq">מפתח Groq (<a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style="color:var(--gold);text-decoration:underline;">הפקה חינם</a>)</label>
-                <input type="password" id="ai-key-groq" dir="ltr" placeholder="gsk_...">
+                <label for="ai-key-openrouter">🌐 OpenRouter (מודלים חינמיים)</label>
+                <div class="api-key-row">
+                  <input type="password" id="ai-key-openrouter" dir="ltr" placeholder="הדבק מפתח sk-or-...">
+                  <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs api-key-btn">🔑 קבל מפתח</a>
+                </div>
               </div>
               <div class="form-group">
-                <label for="ai-key-openrouter">מפתח OpenRouter (<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" style="color:var(--gold);text-decoration:underline;">הפקה חינם</a>)</label>
-                <input type="password" id="ai-key-openrouter" dir="ltr" placeholder="sk-or-...">
+                <label for="ai-key-grok">✖️ xAI Grok</label>
+                <div class="api-key-row">
+                  <input type="password" id="ai-key-grok" dir="ltr" placeholder="הדבק מפתח xai-...">
+                  <a href="https://console.x.ai/" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs api-key-btn">🔑 קבל מפתח</a>
+                </div>
               </div>
             </div>
-            <div class="form-row">
-              <div class="form-group">
-                <label for="ai-key-grok">מפתח xAI Grok (אופציונלי)</label>
-                <input type="password" id="ai-key-grok" dir="ltr" placeholder="xai-...">
-              </div>
-              <div class="form-group">
-                <label for="ai-key-openai">מפתח ChatGPT / OpenAI (אופציונלי)</label>
-                <input type="password" id="ai-key-openai" dir="ltr" placeholder="sk-...">
+
+            <div class="form-group">
+              <label for="ai-key-openai">💬 ChatGPT / OpenAI</label>
+              <div class="api-key-row">
+                <input type="password" id="ai-key-openai" dir="ltr" placeholder="הדבק מפתח sk-...">
+                <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs api-key-btn">🔑 קבל מפתח</a>
               </div>
             </div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
