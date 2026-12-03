@@ -14,6 +14,8 @@ const $ = (id) => document.getElementById(id);
 
 const CACHE_DB_NAME = "avi_hadad_fast_cache_v1";
 const CACHE_STORE = "site_snapshot";
+const AI_CFG_KEY = "hadad360_ai_cfg_v1";
+const AUTO_IMG_REGEX = /^(\d+)\.(jpe?g|png|webp|gif|bmp|avif|jfif|svg)$/i;
 
 const ICONS = {
   layers: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
@@ -23,163 +25,6 @@ const ICONS = {
   shield: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>',
   sun: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18"/><path d="M5 20v-7l7-5 7 5v7"/><path d="M9 20v-5h6v5"/></svg>'
 };
-
-const state = {
-  config: structuredClone(DEFAULT_SITE_CONFIG),
-  projects: structuredClone(DEFAULT_PROJECTS),
-  leads: [],
-  user: null,
-  isAdmin: false,
-  activeCategory: "הכל",
-  filteredProjects: [],
-  lightboxItems: [],
-  lightboxIndex: 0,
-  unsubLeads: null,
-  draftConfig: null,
-  draftProjects: null,
-  cloudProjects: [],
-  cloudLoaded: false,
-  autoNumberedImages: [],
-  heroSlides: [],
-  heroSlideIndex: 0,
-  heroTimer: null,
-  heroPaused: false
-};
-
-const AUTO_IMG_REGEX = /^(\d+)\.(jpe?g|png|webp|gif|bmp|avif|jfif|svg)$/i;
-
-function getGithubRepoInfo() {
-  const host = window.location.hostname.toLowerCase();
-  if (host.endsWith(".github.io")) {
-    const owner = host.replace(".github.io", "");
-    const pathSeg = window.location.pathname.split("/").filter(Boolean)[0];
-    const repo = pathSeg && !pathSeg.includes(".") ? pathSeg : `${owner}.github.io`;
-    return { owner, repo };
-  }
-  return { owner: "HADAD-360", repo: "HADAD-360.GITHUB.IO" };
-}
-
-async function discoverNumberedImages() {
-  const { owner, repo } = getGithubRepoInfo();
-  const found = [];
-
-  const scanDir = async (dirPath = "") => {
-    const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${dirPath}`;
-    const res = await fetch(apiUrl, { headers: { Accept: "application/vnd.github+json" } });
-    if (!res.ok) throw new Error(`GitHub API ${res.status}`);
-    const items = await res.json();
-    if (!Array.isArray(items)) return;
-
-    for (const entry of items) {
-      if (entry.type === "file" && AUTO_IMG_REGEX.test(entry.name)) {
-        const num = Number(entry.name.match(AUTO_IMG_REGEX)[1]);
-        const relPath = dirPath ? `./${dirPath}/${entry.name}` : `./${entry.name}`;
-        found.push({ num, name: entry.name, path: relPath });
-      } else if (entry.type === "dir" && !dirPath && entry.name.toLowerCase() === "images") {
-        await scanDir(entry.name).catch(() => {});
-      }
-    }
-  };
-
-  try {
-    await scanDir("");
-    found.sort((a, b) => a.num - b.num);
-    state.autoNumberedImages = found;
-    fastCache.set("autoNumberedImages", found);
-    return found;
-  } catch (err) {
-    console.warn("GitHub API scan fallback:", err.message);
-    const cached = await fastCache.get("autoNumberedImages");
-    if (Array.isArray(cached) && cached.length) {
-      state.autoNumberedImages = cached;
-      return cached;
-    }
-    const exts = ["jpg", "jpeg", "png", "webp", "JPG", "PNG"];
-    const probed = [];
-    let consecutiveMisses = 0;
-    for (let n = 1; n <= 20 && consecutiveMisses < 3; n++) {
-      let matched = null;
-      for (const ext of exts) {
-        try {
-          const r = await fetch(`./${n}.${ext}`, { method: "HEAD" });
-          if (r.ok) { matched = { num: n, name: `${n}.${ext}`, path: `./${n}.${ext}` }; break; }
-        } catch {}
-      }
-      if (matched) {
-        probed.push(matched);
-        consecutiveMisses = 0;
-      } else {
-        consecutiveMisses++;
-      }
-    }
-    state.autoNumberedImages = probed;
-    if (probed.length) fastCache.set("autoNumberedImages", probed);
-    return probed;
-  }
-}
-
-function rebuildMergedProjects() {
-  const cloudAll = state.cloudProjects || [];
-  const cloudById = new Map(cloudAll.map((p) => [String(p.id), p]));
-
-  const referencedPaths = new Set();
-  cloudAll.forEach((p) => {
-    if (p.image) referencedPaths.add(String(p.image).toLowerCase());
-    if (Array.isArray(p.images)) {
-      p.images.forEach((im) => referencedPaths.add(String(im).toLowerCase()));
-    }
-  });
-
-  const visibleCloud = cloudAll.filter((p) => !p.hidden);
-  const autoExtras = [];
-
-  (state.autoNumberedImages || []).forEach((img) => {
-    const autoId = `auto-img-${img.num}`;
-    const existing = cloudById.get(autoId);
-
-    if (existing) {
-      if (!existing.hidden) {
-        const isOldSameNum = existing.image && new RegExp(`^\\./(?:images/)?${img.num}\\.[^/]+$`, "i").test(existing.image);
-        if (isOldSameNum && existing.image !== img.path) {
-          existing.image = img.path;
-          existing.images = [img.path, ...(existing.images || []).slice(1)];
-        }
-      }
-      return;
-    }
-
-    if (referencedPaths.has(img.path.toLowerCase())) return;
-
-    autoExtras.push({
-      id: autoId,
-      order: img.num,
-      title: `עבודה #${img.num}`,
-      category: "עבודות מהשטח",
-      location: "",
-      description: "",
-      image: img.path,
-      images: [img.path],
-      isAutoDetected: true
-    });
-  });
-
-  const combined = [...visibleCloud, ...autoExtras].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-
-  if (combined.length > 0) {
-    state.projects = combined;
-  } else if (cloudAll.length === 0) {
-    state.projects = structuredClone(DEFAULT_PROJECTS);
-  } else {
-    state.projects = [];
-  }
-
-  renderProjects(state.activeCategory);
-  refreshHeroSlideshow();
-  if ($("admin-studio-modal")?.classList.contains("open")) {
-    state.draftProjects = structuredClone(state.projects);
-    renderAdminProjectsEditor();
-  }
-}
 
 const DEFAULT_SECTIONS = {
   servicesEyebrow: "תחומי התמחות",
@@ -211,54 +56,26 @@ const DEFAULT_SECTIONS = {
   formSubmitBtnText: "📩 השארת פנייה"
 };
 
-function getProjectImages(proj) {
-  const list = [];
-  if (proj?.image) list.push(proj.image);
-  if (Array.isArray(proj?.images)) {
-    proj.images.forEach((img) => {
-      if (img && !list.includes(img)) list.push(img);
-    });
-  }
-  return list.length ? list : ["./icon.svg"];
-}
-
-function applySectionHeadings() {
-  const s = { ...DEFAULT_SECTIONS, ...(state.config.sections || {}) };
-  const setHeader = (selector, eyebrow, title, desc) => {
-    const el = document.querySelector(selector);
-    if (!el) return;
-    const ey = el.querySelector(".section-eyebrow");
-    const h2 = el.querySelector("h2");
-    const p = el.querySelector("p");
-    if (ey && eyebrow) ey.textContent = eyebrow;
-    if (h2 && title) h2.textContent = title;
-    if (p && desc) p.textContent = desc;
-  };
-  setHeader("#services .section-header", s.servicesEyebrow, s.servicesTitle, s.servicesDesc);
-  setHeader("#projects .section-header", s.projectsEyebrow, s.projectsTitle, s.projectsDesc);
-  setHeader("#process .section-header", s.processEyebrow, s.processTitle, s.processDesc);
-  setHeader("#why-slogan", null, null, null);
-  const whyHeader = $("why-slogan")?.closest(".section-header");
-  if (whyHeader) {
-    if (whyHeader.querySelector(".section-eyebrow")) whyHeader.querySelector(".section-eyebrow").textContent = s.whyEyebrow;
-    if (whyHeader.querySelector("h2")) whyHeader.querySelector("h2").textContent = s.whyTitle;
-    if ($("why-slogan") && s.whyDesc) $("why-slogan").textContent = s.whyDesc;
-  }
-  setHeader("#testimonials .section-header", s.testimonialsEyebrow, s.testimonialsTitle, s.testimonialsDesc);
-  setHeader("#faq .section-header", s.faqEyebrow, s.faqTitle, s.faqDesc);
-  setHeader("#contact .section-header", s.contactEyebrow, s.contactTitle, s.contactDesc);
-
-  const infoH3 = document.querySelector(".contact-info-card h3");
-  const infoP = document.querySelector(".contact-info-card > p");
-  const formH3 = document.querySelector(".contact-form-card h3");
-  const formP = document.querySelector(".contact-form-card > p");
-  if (infoH3 && s.contactCardTitle) infoH3.textContent = s.contactCardTitle;
-  if (infoP && s.contactCardDesc) infoP.textContent = s.contactCardDesc;
-  if (formH3 && s.formCardTitle) formH3.textContent = s.formCardTitle;
-  if (formP && s.formCardDesc) formP.textContent = s.formCardDesc;
-  if ($("send-wa-btn") && s.formWaBtnText) $("send-wa-btn").textContent = s.formWaBtnText;
-  if ($("send-form-btn") && s.formSubmitBtnText) $("send-form-btn").textContent = s.formSubmitBtnText;
-}
+const state = {
+  config: structuredClone(DEFAULT_SITE_CONFIG),
+  projects: structuredClone(DEFAULT_PROJECTS),
+  leads: [],
+  user: null,
+  isAdmin: false,
+  activeCategory: "הכל",
+  filteredProjects: [],
+  lightboxItems: [],
+  lightboxIndex: 0,
+  unsubLeads: null,
+  draftConfig: null,
+  draftProjects: null,
+  cloudProjects: [],
+  autoNumberedImages: [],
+  heroSlides: [],
+  heroSlideIndex: 0,
+  heroTimer: null,
+  heroPaused: false
+};
 
 let app = null;
 let auth = null;
@@ -266,7 +83,7 @@ let db = null;
 let deferredPwaPrompt = null;
 
 // =========================================================================
-// Fast IndexedDB Snapshot Cache (טעינה מיידית גם באופליין)
+// Fast IndexedDB Snapshot Cache
 // =========================================================================
 const fastCache = {
   open() {
@@ -354,7 +171,17 @@ function setCloudStatus(status, text) {
   if (lbl) lbl.textContent = text;
 }
 
-// דחיסת תמונות חכמה בדפדפן כדי שיישמרו ב-Firestore חינם וייפתחו במהירות בזק
+function getProjectImages(proj) {
+  const list = [];
+  if (proj?.image) list.push(proj.image);
+  if (Array.isArray(proj?.images)) {
+    proj.images.forEach((img) => {
+      if (img && !list.includes(img)) list.push(img);
+    });
+  }
+  return list.length ? list : ["./icon.svg"];
+}
+
 async function compressImageForFirestore(file, maxWidth = 1150, maxBase64Len = 650000) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -385,8 +212,168 @@ async function compressImageForFirestore(file, maxWidth = 1150, maxBase64Len = 6
 }
 
 // =========================================================================
+// Auto-Discovery of Numbered Images (1.jpg, 2.png, 3.webp...) on GitHub
+// =========================================================================
+function getGithubRepoInfo() {
+  const host = window.location.hostname.toLowerCase();
+  if (host.endsWith(".github.io")) {
+    const owner = host.replace(".github.io", "");
+    const pathSeg = window.location.pathname.split("/").filter(Boolean)[0];
+    const repo = pathSeg && !pathSeg.includes(".") ? pathSeg : `${owner}.github.io`;
+    return { owner, repo };
+  }
+  return { owner: "HADAD-360", repo: "HADAD-360.GITHUB.IO" };
+}
+
+async function discoverNumberedImages() {
+  const { owner, repo } = getGithubRepoInfo();
+  const found = [];
+
+  const scanDir = async (dirPath = "") => {
+    const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${dirPath}`;
+    const res = await fetch(apiUrl, { headers: { Accept: "application/vnd.github+json" } });
+    if (!res.ok) throw new Error(`GitHub API ${res.status}`);
+    const items = await res.json();
+    if (!Array.isArray(items)) return;
+
+    for (const entry of items) {
+      if (entry.type === "file" && AUTO_IMG_REGEX.test(entry.name)) {
+        const num = Number(entry.name.match(AUTO_IMG_REGEX)[1]);
+        const relPath = dirPath ? `./${dirPath}/${entry.name}` : `./${entry.name}`;
+        found.push({ num, name: entry.name, path: relPath });
+      } else if (entry.type === "dir" && !dirPath && entry.name.toLowerCase() === "images") {
+        await scanDir(entry.name).catch(() => {});
+      }
+    }
+  };
+
+  try {
+    await scanDir("");
+    found.sort((a, b) => a.num - b.num);
+    state.autoNumberedImages = found;
+    fastCache.set("autoNumberedImages", found);
+    return found;
+  } catch {
+    const cached = await fastCache.get("autoNumberedImages");
+    if (Array.isArray(cached) && cached.length) {
+      state.autoNumberedImages = cached;
+      return cached;
+    }
+    const exts = ["jpg", "jpeg", "png", "webp", "JPG", "PNG"];
+    const probed = [];
+    let misses = 0;
+    for (let n = 1; n <= 20 && misses < 3; n++) {
+      let matched = null;
+      for (const ext of exts) {
+        try {
+          const r = await fetch(`./${n}.${ext}`, { method: "HEAD" });
+          if (r.ok) { matched = { num: n, name: `${n}.${ext}`, path: `./${n}.${ext}` }; break; }
+        } catch {}
+      }
+      if (matched) { probed.push(matched); misses = 0; } else { misses++; }
+    }
+    state.autoNumberedImages = probed;
+    if (probed.length) fastCache.set("autoNumberedImages", probed);
+    return probed;
+  }
+}
+
+function rebuildMergedProjects() {
+  const cloudAll = state.cloudProjects || [];
+  const cloudById = new Map(cloudAll.map((p) => [String(p.id), p]));
+
+  const referencedPaths = new Set();
+  cloudAll.forEach((p) => {
+    if (p.image) referencedPaths.add(String(p.image).toLowerCase());
+    if (Array.isArray(p.images)) {
+      p.images.forEach((im) => referencedPaths.add(String(im).toLowerCase()));
+    }
+  });
+
+  const visibleCloud = cloudAll.filter((p) => !p.hidden);
+  const autoExtras = [];
+
+  (state.autoNumberedImages || []).forEach((img) => {
+    const autoId = `auto-img-${img.num}`;
+    const existing = cloudById.get(autoId);
+    if (existing) {
+      if (!existing.hidden) {
+        const sameNum = existing.image && new RegExp(`^\\./(?:images/)?${img.num}\\.[^/]+$`, "i").test(existing.image);
+        if (sameNum && existing.image !== img.path) {
+          existing.image = img.path;
+          existing.images = [img.path, ...(existing.images || []).slice(1)];
+        }
+      }
+      return;
+    }
+    if (referencedPaths.has(img.path.toLowerCase())) return;
+
+    autoExtras.push({
+      id: autoId,
+      order: img.num,
+      title: `עבודה #${img.num}`,
+      category: "עבודות מהשטח",
+      location: "",
+      description: "",
+      image: img.path,
+      images: [img.path],
+      isAutoDetected: true
+    });
+  });
+
+  const combined = [...visibleCloud, ...autoExtras].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+  if (combined.length > 0) state.projects = combined;
+  else if (cloudAll.length === 0) state.projects = structuredClone(DEFAULT_PROJECTS);
+  else state.projects = [];
+
+  renderProjects(state.activeCategory);
+  refreshHeroSlideshow();
+  if ($("admin-studio-modal")?.classList.contains("open")) {
+    state.draftProjects = structuredClone(state.projects);
+    renderAdminProjectsEditor();
+  }
+}
+
+// =========================================================================
 // Public Site Rendering
 // =========================================================================
+function applySectionHeadings() {
+  const s = { ...DEFAULT_SECTIONS, ...(state.config.sections || {}) };
+  const setHeader = (selector, eyebrow, title, desc) => {
+    const el = document.querySelector(selector);
+    if (!el) return;
+    const ey = el.querySelector(".section-eyebrow");
+    const h2 = el.querySelector("h2");
+    const p = el.querySelector("p");
+    if (ey && eyebrow) ey.textContent = eyebrow;
+    if (h2 && title) h2.textContent = title;
+    if (p && desc) p.textContent = desc;
+  };
+  setHeader("#services .section-header", s.servicesEyebrow, s.servicesTitle, s.servicesDesc);
+  setHeader("#projects .section-header", s.projectsEyebrow, s.projectsTitle, s.projectsDesc);
+  setHeader("#process .section-header", s.processEyebrow, s.processTitle, s.processDesc);
+  const whyHeader = $("why-slogan")?.closest(".section-header");
+  if (whyHeader) {
+    if (whyHeader.querySelector(".section-eyebrow")) whyHeader.querySelector(".section-eyebrow").textContent = s.whyEyebrow;
+    if (whyHeader.querySelector("h2")) whyHeader.querySelector("h2").textContent = s.whyTitle;
+    if ($("why-slogan") && s.whyDesc) $("why-slogan").textContent = s.whyDesc;
+  }
+  setHeader("#testimonials .section-header", s.testimonialsEyebrow, s.testimonialsTitle, s.testimonialsDesc);
+  setHeader("#faq .section-header", s.faqEyebrow, s.faqTitle, s.faqDesc);
+  setHeader("#contact .section-header", s.contactEyebrow, s.contactTitle, s.contactDesc);
+
+  const infoH3 = document.querySelector(".contact-info-card h3");
+  const infoP = document.querySelector(".contact-info-card > p");
+  const formH3 = document.querySelector(".contact-form-card h3");
+  const formP = document.querySelector(".contact-form-card > p");
+  if (infoH3 && s.contactCardTitle) infoH3.textContent = s.contactCardTitle;
+  if (infoP && s.contactCardDesc) infoP.textContent = s.contactCardDesc;
+  if (formH3 && s.formCardTitle) formH3.textContent = s.formCardTitle;
+  if (formP && s.formCardDesc) formP.textContent = s.formCardDesc;
+  if ($("send-wa-btn") && s.formWaBtnText) $("send-wa-btn").textContent = s.formWaBtnText;
+  if ($("send-form-btn") && s.formSubmitBtnText) $("send-form-btn").textContent = s.formSubmitBtnText;
+}
+
 function renderAllPublicSections() {
   renderBusinessAndHero();
   applySectionHeadings();
@@ -399,16 +386,16 @@ function renderAllPublicSections() {
   renderFaqs();
   refreshHeroSlideshow();
 }
+
 function renderBusinessAndHero() {
   const b = { ...DEFAULT_SITE_CONFIG.business, ...(state.config.business || {}) };
   const h = { ...DEFAULT_SITE_CONFIG.hero, ...(state.config.hero || {}) };
+  const setText = (id, val) => { const el = $(id); if (el) el.textContent = val; };
+  const setHref = (id, val) => { const el = $(id); if (el) el.href = val; };
 
   const defaultWaMsg = b.whatsappDefaultMsg || `שלום ${b.ownerName || "אבי"}, הגעתי דרך האתר ואשמח לקבל הצעת מחיר לעבודה.`;
   const waHref = buildWhatsAppUrl(b.whatsappNumber, defaultWaMsg);
   const telHref = `tel:${(b.phoneClean || b.phoneDisplay || "").replace(/\D/g, "")}`;
-
-  const setText = (id, val) => { const el = $(id); if (el) el.textContent = val; };
-  const setHref = (id, val) => { const el = $(id); if (el) el.href = val; };
 
   document.title = b.siteTitle || "HADAD-360";
   setText("brand-first", b.brandFirst || "");
@@ -423,20 +410,12 @@ function renderBusinessAndHero() {
   setText("hero-headline", h.headline || "");
   setText("hero-description", h.description || "");
   setText("hero-promise-text", b.promise || "");
-  setText("hero-wa-cta", h.primaryCta || "להצעת מחיר בוואטסאפ");
+  setText("hero-wa-cta", h.primaryCta || "להצעת מחיר מהירה בוואטסאפ");
   setHref("hero-wa-cta", waHref);
-  setText("hero-secondary-cta", h.secondaryCta || "צפייה בעבודות");
+  setText("hero-secondary-cta", h.secondaryCta || "צפייה בעבודות מהשטח");
   setHref("hero-phone-link", telHref);
   setText("hero-phone-prompt", h.phonePrompt || "מעדיפים לדבר ישירות? חייגו לאבי:");
   setText("hero-phone-num", b.phoneDisplay || "");
-
-  const heroImg = $("hero-featured-img");
-  if (heroImg) {
-    heroImg.onerror = () => { heroImg.onerror = null; heroImg.src = "./icon.svg"; };
-    heroImg.src = h.featuredImage || "./work-deck.jpg";
-    heroImg.alt = h.featuredCaption || `${b.brandFirst} ${b.brandLast}`;
-  }
-  setText("hero-featured-caption", h.featuredCaption || "");
 
   setText("why-slogan", b.slogan || "");
   setHref("contact-phone-link", telHref);
@@ -455,18 +434,21 @@ function renderBusinessAndHero() {
   setText("footer-year", `© ${new Date().getFullYear()} ${b.footerText || "כל הזכויות שמורות"}`);
 
   const socialEl = $("social-links");
-  socialEl.innerHTML = "";
-  if (b.facebookUrl) {
-    socialEl.innerHTML += `<a class="btn btn-outline-light btn-sm" href="${escapeHtml(b.facebookUrl)}" target="_blank" rel="noopener noreferrer">פייסבוק</a>`;
-  }
-  if (b.instagramUrl) {
-    socialEl.innerHTML += `<a class="btn btn-outline-light btn-sm" href="${escapeHtml(b.instagramUrl)}" target="_blank" rel="noopener noreferrer">אינסטגרם</a>`;
+  if (socialEl) {
+    socialEl.innerHTML = "";
+    if (b.facebookUrl) {
+      socialEl.innerHTML += `<a class="btn btn-outline-light btn-sm" href="${escapeHtml(b.facebookUrl)}" target="_blank" rel="noopener noreferrer">פייסבוק</a>`;
+    }
+    if (b.instagramUrl) {
+      socialEl.innerHTML += `<a class="btn btn-outline-light btn-sm" href="${escapeHtml(b.instagramUrl)}" target="_blank" rel="noopener noreferrer">אינסטגרם</a>`;
+    }
   }
 }
 
 function renderStats() {
-  const items = state.config.stats || [];
-  $("stats-grid").innerHTML = items.map((s) => `
+  const el = $("stats-grid");
+  if (!el) return;
+  el.innerHTML = (state.config.stats || []).map((s) => `
     <div class="stat-item">
       <div class="stat-value">${escapeHtml(s.value)}</div>
       <div class="stat-label">${escapeHtml(s.label)}</div>
@@ -476,8 +458,11 @@ function renderStats() {
 
 function renderServices() {
   const items = state.config.services || [];
+  const grid = $("services-grid");
   const select = $("lead-service");
-  $("services-grid").innerHTML = items.map((s) => `
+  if (!grid) return;
+
+  grid.innerHTML = items.map((s) => `
     <article class="service-card">
       <div class="service-icon" aria-hidden="true">${ICONS[s.icon] || ICONS.wrench}</div>
       <h3>${escapeHtml(s.title)}</h3>
@@ -486,12 +471,13 @@ function renderServices() {
     </article>
   `).join("");
 
-  select.innerHTML = items.map((s) => `<option value="${escapeHtml(s.title)}">${escapeHtml(s.title)}</option>`).join("") +
-    '<option value="אחר / שיפוץ כללי">אחר / שיפוץ כללי</option>';
-
-  $("services-grid").querySelectorAll("[data-select-service]").forEach((a) => {
-    a.addEventListener("click", () => { select.value = a.dataset.selectService; });
-  });
+  if (select) {
+    select.innerHTML = items.map((s) => `<option value="${escapeHtml(s.title)}">${escapeHtml(s.title)}</option>`).join("") +
+      '<option value="אחר / שיפוץ כללי">אחר / שיפוץ כללי</option>';
+    grid.querySelectorAll("[data-select-service]").forEach((a) => {
+      a.addEventListener("click", () => { select.value = a.dataset.selectService; });
+    });
+  }
 }
 
 function renderProjects(category = "הכל") {
@@ -501,18 +487,21 @@ function renderProjects(category = "הכל") {
   if (!categories.includes(state.activeCategory)) state.activeCategory = "הכל";
 
   const filterEl = $("project-filters");
-  filterEl.innerHTML = categories.map((cat) => `
-    <button type="button" class="filter-btn ${cat === state.activeCategory ? "active" : ""}" role="tab" aria-selected="${cat === state.activeCategory}" data-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>
-  `).join("");
-  filterEl.querySelectorAll(".filter-btn").forEach((btn) => {
-    btn.addEventListener("click", () => renderProjects(btn.dataset.cat));
-  });
+  if (filterEl) {
+    filterEl.innerHTML = categories.map((cat) => `
+      <button type="button" class="filter-btn ${cat === state.activeCategory ? "active" : ""}" role="tab" aria-selected="${cat === state.activeCategory}" data-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>
+    `).join("");
+    filterEl.querySelectorAll(".filter-btn").forEach((btn) => {
+      btn.addEventListener("click", () => renderProjects(btn.dataset.cat));
+    });
+  }
 
   state.filteredProjects = state.activeCategory === "הכל"
     ? sorted
     : sorted.filter((p) => p.category === state.activeCategory);
 
   const gridEl = $("projects-grid");
+  if (!gridEl) return;
   if (!state.filteredProjects.length) {
     gridEl.innerHTML = '<p style="text-align:center;grid-column:1/-1;color:var(--text-muted)">אין עבודות בקטגוריה זו כרגע.</p>';
     return;
@@ -537,14 +526,21 @@ function renderProjects(category = "הכל") {
   }).join("");
 
   gridEl.querySelectorAll("[data-open-lightbox]").forEach((thumb) => {
-    const open = () => openLightboxForProject(Number(thumb.dataset.openLightbox));
+    const open = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openLightboxForProject(Number(thumb.dataset.openLightbox));
+    };
     thumb.addEventListener("click", open);
     thumb.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+      if (e.key === "Enter" || e.key === " ") open(e);
     });
   });
 }
 
+// =========================================================================
+// Hero Auto-Rotating Showcase
+// =========================================================================
 function buildHeroSlidesPool() {
   const sorted = [...state.projects].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
   const pool = [];
@@ -588,8 +584,6 @@ function renderHeroSlide(index, animate = true) {
   if (!imgEl) return;
 
   const applySlideContent = () => {
-    imgEl.src = slide.image;
-    imgEl.alt = slide.title;
     imgEl.onerror = () => {
       if (state.heroSlides.length > 1) {
         state.heroSlides.splice(state.heroSlideIndex, 1);
@@ -599,6 +593,8 @@ function renderHeroSlide(index, animate = true) {
         imgEl.src = "./icon.svg";
       }
     };
+    imgEl.src = slide.image;
+    imgEl.alt = slide.title;
     if ($("hero-slide-cat")) $("hero-slide-cat").textContent = slide.category || "עבודות מהשטח";
     if ($("hero-featured-caption")) $("hero-featured-caption").textContent = slide.title || "";
     if ($("hero-slide-location")) $("hero-slide-location").textContent = slide.location ? `📍 ${slide.location}` : "";
@@ -611,7 +607,8 @@ function renderHeroSlide(index, animate = true) {
         ? state.heroSlides.map((_, i) => `<button type="button" class="hero-dot ${i === state.heroSlideIndex ? "active" : ""}" data-hero-dot="${i}" aria-label="תמונה ${i + 1}"></button>`).join("")
         : "";
       dotsHost.querySelectorAll("[data-hero-dot]").forEach((d) => {
-        d.onclick = () => {
+        d.onclick = (e) => {
+          e.stopPropagation();
           renderHeroSlide(Number(d.dataset.heroDot));
           restartHeroAutoplay();
         };
@@ -634,7 +631,7 @@ function restartHeroAutoplay() {
   if (state.heroSlides.length <= 1) return;
   state.heroTimer = setInterval(() => {
     if (state.heroPaused) return;
-    if ($("lightbox").classList.contains("open") || $("admin-studio-modal").classList.contains("open")) return;
+    if ($("lightbox")?.classList.contains("open") || $("admin-studio-modal")?.classList.contains("open")) return;
     renderHeroSlide(state.heroSlideIndex + 1, true);
   }, sec * 1000);
 }
@@ -647,8 +644,11 @@ function refreshHeroSlideshow() {
   renderHeroSlide(state.heroSlideIndex, false);
   restartHeroAutoplay();
 }
+
 function renderProcess() {
-  $("process-grid").innerHTML = (state.config.process || []).map((p) => `
+  const el = $("process-grid");
+  if (!el) return;
+  el.innerHTML = (state.config.process || []).map((p) => `
     <article class="process-card">
       <div class="process-step">${escapeHtml(p.step)}</div>
       <h3>${escapeHtml(p.title)}</h3>
@@ -658,7 +658,9 @@ function renderProcess() {
 }
 
 function renderWhyUs() {
-  $("why-grid").innerHTML = (state.config.whyUs || []).map((w) => `
+  const el = $("why-grid");
+  if (!el) return;
+  el.innerHTML = (state.config.whyUs || []).map((w) => `
     <article class="why-card">
       <h3>${escapeHtml(w.title)}</h3>
       <p>${escapeHtml(w.description)}</p>
@@ -667,7 +669,9 @@ function renderWhyUs() {
 }
 
 function renderTestimonials() {
-  $("testimonials-grid").innerHTML = (state.config.testimonials || []).map((t) => `
+  const el = $("testimonials-grid");
+  if (!el) return;
+  el.innerHTML = (state.config.testimonials || []).map((t) => `
     <article class="testimonial-card">
       <div class="stars" aria-label="5 מתוך 5 כוכבים">★★★★★</div>
       <p class="testimonial-quote">"${escapeHtml(t.quote)}"</p>
@@ -681,6 +685,7 @@ function renderTestimonials() {
 
 function renderFaqs() {
   const el = $("faq-list");
+  if (!el) return;
   el.innerHTML = (state.config.faqs || []).map((f, idx) => `
     <div class="faq-item ${idx === 0 ? "open" : ""}">
       <button type="button" class="faq-question" aria-expanded="${idx === 0}">
@@ -700,7 +705,7 @@ function renderFaqs() {
 }
 
 // =========================================================================
-// Lightbox & UI Interactions
+// Lightbox & Modals
 // =========================================================================
 function showLightboxSlide() {
   const item = state.lightboxItems[state.lightboxIndex];
@@ -713,6 +718,7 @@ function showLightboxSlide() {
 }
 
 function openLightboxWithList(items, startIdx = 0) {
+  if (!items || !items.length) return;
   state.lightboxItems = items;
   state.lightboxIndex = startIdx;
   showLightboxSlide();
@@ -733,7 +739,7 @@ function openLightboxForProject(projIdx) {
 }
 
 function closeLightbox() {
-  $("lightbox").classList.remove("open");
+  $("lightbox")?.classList.remove("open");
   document.body.style.overflow = "";
 }
 
@@ -748,125 +754,7 @@ function closeModal(id) {
 }
 
 // =========================================================================
-// Firebase Cloud Sync & Auth
-// =========================================================================
-function initFirebase() {
-  if (!isFirebaseConfigured()) {
-    console.info("Firebase config placeholders detected — running with local default data.");
-    return;
-  }
-
-  try {
-    app = initializeApp(firebaseConfig);
-    auth = getAuth(app);
-    try {
-      db = initializeFirestore(app, {
-        localCache: memoryLocalCache(),
-        experimentalAutoDetectLongPolling: true
-      });
-    } catch {
-      db = getFirestore(app);
-    }
-
-    // 1. האזנה חיה להגדרות ותוכן האתר (ציבורי לכל הגולשים)
-    onSnapshot(doc(db, "siteConfig", "main"), (snap) => {
-      if (snap.exists()) {
-        state.config = { ...structuredClone(DEFAULT_SITE_CONFIG), ...snap.data() };
-        fastCache.set("config", state.config);
-        renderAllPublicSections();
-      }
-      setCloudStatus("online", "מסונכרן לענן ✓");
-    }, (err) => {
-      console.warn("siteConfig snapshot error:", err.message);
-      setCloudStatus("offline", "עובד ממטמון מקומי");
-    });
-
-    // 2. האזנה חיה לגלריית העבודות + מיזוג אוטומטי עם תמונות ממוספרות מהגיטהאב
-    onSnapshot(collection(db, "projects"), (snap) => {
-      state.cloudLoaded = true;
-      state.cloudProjects = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      fastCache.set("cloudProjects", state.cloudProjects);
-      rebuildMergedProjects();
-    }, (err) => {
-      console.warn("projects snapshot error:", err.message);
-    });
-    // 3. האזנה למצב התחברות מנהל
-    onAuthStateChanged(auth, (user) => {
-      state.user = user;
-      state.isAdmin = Boolean(user && isAdminEmail(user.email));
-      updateAdminUiState();
-
-      if (state.isAdmin) {
-        closeModal("admin-login-modal");
-        subscribeToLeads();
-      } else {
-        if (state.unsubLeads) { state.unsubLeads(); state.unsubLeads = null; }
-        state.leads = [];
-        if (user && !state.isAdmin) {
-          const warn = $("admin-login-warning");
-          warn.style.display = "block";
-          warn.textContent = `לחשבון ${user.email} אין הרשאת ניהול באתר זה.`;
-          signOut(auth).catch(() => {});
-        }
-      }
-    });
-  } catch (err) {
-    console.error("Firebase init failed:", err);
-  }
-}
-
-function subscribeToLeads() {
-  if (!db || !state.isAdmin) return;
-  if (state.unsubLeads) state.unsubLeads();
-  const leadsQ = query(collection(db, "leads"), orderBy("createdAt", "desc"));
-  state.unsubLeads = onSnapshot(leadsQ, (snap) => {
-    state.leads = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    const newCount = state.leads.filter((l) => l.status === "new").length;
-    ["new-leads-badge", "tab-leads-count"].forEach((id) => {
-      const el = $(id);
-      if (!el) return;
-      el.textContent = String(newCount);
-      el.hidden = newCount === 0;
-    });
-    if ($("admin-studio-modal").classList.contains("open")) {
-      renderAdminLeads();
-    }
-  });
-}
-
-function updateAdminUiState() {
-  const bar = $("admin-bar");
-  bar.hidden = !state.isAdmin;
-  document.body.classList.toggle("admin-logged-in", state.isAdmin);
-  if (state.isAdmin && state.user) {
-    $("admin-user-label").textContent = `מנהל מחובר: ${state.user.displayName || state.user.email}`;
-  }
-}
-
-async function handleGoogleAdminLogin() {
-  if (!isFirebaseConfigured() || !auth) {
-    const warn = $("admin-login-warning");
-    warn.style.display = "block";
-    warn.textContent = "יש להשלים קודם את פרטי ה-Firebase בקובץ js/firebase-config.js (ראה הוראות התקנה).";
-    return;
-  }
-  const warn = $("admin-login-warning");
-  warn.style.display = "none";
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: "select_account" });
-  try {
-    await signInWithPopup(auth, provider);
-    showToast("✅ התחברת בהצלחה כמנהל", "success");
-  } catch (err) {
-    if (err.code !== "auth/popup-closed-by-user") {
-      warn.style.display = "block";
-      warn.textContent = `שגיאת התחברות: ${err.message}`;
-    }
-  }
-}
-
-// =========================================================================
-// מנוע שיתוף חכם (Native Share במובייל + חלון שיתוף מעוצב)
+// Share Flow
 // =========================================================================
 function getSharePayload() {
   const b = { ...DEFAULT_SITE_CONFIG.business, ...(state.config.business || {}) };
@@ -900,10 +788,8 @@ async function openShareFlow() {
 }
 
 // =========================================================================
-// מנוע AI חינמי מרובה ספקים (Gemini Vision / Groq / OpenRouter / Grok / OpenAI / חינמי ללא מפתח)
+// Free Multi-Provider AI Assistant
 // =========================================================================
-const AI_CFG_KEY = "hadad360_ai_cfg_v1";
-
 function getAiConfig() {
   try {
     const raw = JSON.parse(localStorage.getItem(AI_CFG_KEY) || "{}");
@@ -992,11 +878,7 @@ async function callGeminiProvider(key, systemPrompt, userPrompt, imageData = nul
 async function callOpenAICompatible(endpoint, key, model, systemPrompt, userPrompt, extraHeaders = {}) {
   const res = await fetch(endpoint, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${key}`,
-      ...extraHeaders
-    },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, ...extraHeaders },
     body: JSON.stringify({
       model,
       messages: [
@@ -1089,13 +971,119 @@ function extractJsonObject(raw) {
 }
 
 // =========================================================================
-// Admin Studio (עריכת כל פרטי האתר והתמונות בזמן אמת)
+// Firebase Cloud Sync & Auth
 // =========================================================================
-function openAdminStudio() {
-  if (!state.isAdmin) {
-    openModal("admin-login-modal");
+function initFirebase() {
+  if (!isFirebaseConfigured()) return;
+  try {
+    app = initializeApp(firebaseConfig);
+    auth = getAuth(app);
+    try {
+      db = initializeFirestore(app, {
+        localCache: memoryLocalCache(),
+        experimentalAutoDetectLongPolling: true
+      });
+    } catch {
+      db = getFirestore(app);
+    }
+
+    onSnapshot(doc(db, "siteConfig", "main"), (snap) => {
+      if (snap.exists()) {
+        state.config = { ...structuredClone(DEFAULT_SITE_CONFIG), ...snap.data() };
+        fastCache.set("config", state.config);
+        renderAllPublicSections();
+      }
+      setCloudStatus("online", "מסונכרן לענן ✓");
+    }, () => {
+      setCloudStatus("offline", "עובד ממטמון מקומי");
+    });
+
+    onSnapshot(collection(db, "projects"), (snap) => {
+      state.cloudProjects = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      fastCache.set("cloudProjects", state.cloudProjects);
+      rebuildMergedProjects();
+    });
+
+    onAuthStateChanged(auth, (user) => {
+      state.user = user;
+      state.isAdmin = Boolean(user && isAdminEmail(user.email));
+      updateAdminUiState();
+
+      if (state.isAdmin) {
+        closeModal("admin-login-modal");
+        subscribeToLeads();
+      } else {
+        if (state.unsubLeads) { state.unsubLeads(); state.unsubLeads = null; }
+        state.leads = [];
+        if (user && !state.isAdmin) {
+          const warn = $("admin-login-warning");
+          if (warn) {
+            warn.style.display = "block";
+            warn.textContent = `לחשבון ${user.email} אין הרשאת ניהול באתר זה.`;
+          }
+          signOut(auth).catch(() => {});
+        }
+      }
+    });
+  } catch (err) {
+    console.error("Firebase init failed:", err);
+  }
+}
+
+function subscribeToLeads() {
+  if (!db || !state.isAdmin) return;
+  if (state.unsubLeads) state.unsubLeads();
+  const leadsQ = query(collection(db, "leads"), orderBy("createdAt", "desc"));
+  state.unsubLeads = onSnapshot(leadsQ, (snap) => {
+    state.leads = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const newCount = state.leads.filter((l) => l.status === "new").length;
+    ["new-leads-badge", "tab-leads-count"].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.textContent = String(newCount);
+      el.hidden = newCount === 0;
+    });
+    if ($("admin-studio-modal")?.classList.contains("open")) renderAdminLeads();
+  });
+}
+
+function updateAdminUiState() {
+  const bar = $("admin-bar");
+  if (bar) bar.hidden = !state.isAdmin;
+  document.body.classList.toggle("admin-logged-in", state.isAdmin);
+  if (state.isAdmin && state.user && $("admin-user-label")) {
+    $("admin-user-label").textContent = `מנהל מחובר: ${state.user.displayName || state.user.email}`;
+  }
+}
+
+async function handleGoogleAdminLogin() {
+  const warn = $("admin-login-warning");
+  if (!isFirebaseConfigured() || !auth) {
+    if (warn) {
+      warn.style.display = "block";
+      warn.textContent = "יש להשלים קודם את פרטי ה-Firebase בקובץ firebase-config.js.";
+    }
     return;
   }
+  if (warn) warn.style.display = "none";
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  try {
+    await signInWithPopup(auth, provider);
+    showToast("✅ התחברת בהצלחה כמנהל", "success");
+  } catch (err) {
+    if (err.code !== "auth/popup-closed-by-user" && warn) {
+      warn.style.display = "block";
+      warn.textContent = `שגיאת התחברות: ${err.message}`;
+    }
+  }
+}
+
+// =========================================================================
+// Admin Studio (Full CMS)
+// =========================================================================
+function openAdminStudio() {
+  if (!state.isAdmin) { openModal("admin-login-modal"); return; }
   state.draftConfig = structuredClone(state.config);
   state.draftConfig.sections = { ...DEFAULT_SECTIONS, ...(state.draftConfig.sections || {}) };
   state.draftConfig.process = state.draftConfig.process || structuredClone(DEFAULT_SITE_CONFIG.process);
@@ -1109,31 +1097,6 @@ function openAdminStudio() {
   renderAdminTrustEditor();
   renderAdminLeads();
   openModal("admin-studio-modal");
-}
-
-function renderAdminSectionsEditor() {
-  const host = $("admin-sections-editor");
-  if (!host) return;
-  const s = state.draftConfig.sections;
-  const fields = [
-    ["servicesEyebrow", "תגית עליונה – שירותים"], ["servicesTitle", "כותרת – שירותים"], ["servicesDesc", "תיאור – שירותים"],
-    ["projectsEyebrow", "תגית עליונה – עבודות"], ["projectsTitle", "כותרת – גלריית עבודות"], ["projectsDesc", "תיאור – גלריית עבודות"],
-    ["processEyebrow", "תגית עליונה – איך עובדים"], ["processTitle", "כותרת – איך עובדים"], ["processDesc", "תיאור – איך עובדים"],
-    ["whyEyebrow", "תגית עליונה – יתרונות"], ["whyTitle", "כותרת – יתרונות"], ["whyDesc", "תיאור – יתרונות"],
-    ["testimonialsEyebrow", "תגית עליונה – המלצות"], ["testimonialsTitle", "כותרת – המלצות"], ["testimonialsDesc", "תיאור – המלצות"],
-    ["faqEyebrow", "תגית עליונה – שאלות נפוצות"], ["faqTitle", "כותרת – שאלות נפוצות"], ["faqDesc", "תיאור – שאלות נפוצות"],
-    ["contactEyebrow", "תגית עליונה – יצירת קשר"], ["contactTitle", "כותרת – יצירת קשר"], ["contactDesc", "תיאור – יצירת קשר"],
-    ["contactCardTitle", "כותרת כרטיס פרטי קשר"], ["contactCardDesc", "תיאור כרטיס פרטי קשר"],
-    ["formCardTitle", "כותרת כרטיס טופס הצעת מחיר"], ["formCardDesc", "תיאור כרטיס טופס הצעת מחיר"],
-    ["formWaBtnText", "טקסט כפתור וואטסאפ בטופס"], ["formSubmitBtnText", "טקסט כפתור שליחת פנייה בטופס"]
-  ];
-  host.innerHTML = `<div class="form-row">${fields.map(([k, lbl]) => `
-    <div class="form-group"><label>${lbl}</label><input data-sec-k="${k}"></div>
-  `).join("")}</div>`;
-  host.querySelectorAll("[data-sec-k]").forEach((inp) => {
-    inp.value = s[inp.dataset.secK] || "";
-    inp.oninput = () => { s[inp.dataset.secK] = inp.value; };
-  });
 }
 
 function bindDraftInput(id, getter, setter) {
@@ -1180,23 +1143,50 @@ function populateBusinessForm() {
   bindDraftInput("ed-hero-slideInterval", () => h.slideInterval ?? 4.5, (v) => h.slideInterval = Number(v) || 4.5);
   bindDraftInput("ed-hero-featuredImage", () => h.featuredImage, (v) => {
     h.featuredImage = v;
-    $("ed-hero-img-preview").src = v;
+    if ($("ed-hero-img-preview")) $("ed-hero-img-preview").src = v;
   });
-  $("ed-hero-img-preview").src = h.featuredImage || "";
+  if ($("ed-hero-img-preview")) $("ed-hero-img-preview").src = h.featuredImage || "./icon.svg";
 
-  $("ed-hero-img-file").onchange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const compressed = await compressImageForFirestore(file, 1200, 420000);
-      h.featuredImage = compressed;
-      $("ed-hero-featuredImage").value = "(תמונה חדשה מוכנה לשמירה)";
-      $("ed-hero-img-preview").src = compressed;
-      showToast("📸 התמונה הראשית הועלתה — לחץ 'שמור ופרסם' כדי להחיל.", "success");
-    } catch {
-      showToast("❌ שגיאה בעיבוד התמונה", "error");
-    }
-  };
+  if ($("ed-hero-img-file")) {
+    $("ed-hero-img-file").onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const compressed = await compressImageForFirestore(file, 1200, 420000);
+        h.featuredImage = compressed;
+        $("ed-hero-featuredImage").value = "(תמונה חדשה מוכנה לשמירה)";
+        $("ed-hero-img-preview").src = compressed;
+        showToast("📸 התמונה הראשית הועלתה — לחץ 'שמור ופרסם' כדי להחיל.", "success");
+      } catch {
+        showToast("❌ שגיאה בעיבוד התמונה", "error");
+      }
+    };
+  }
+}
+
+function renderAdminSectionsEditor() {
+  const host = $("admin-sections-editor");
+  if (!host) return;
+  const s = state.draftConfig.sections;
+  const fields = [
+    ["servicesEyebrow", "תגית עליונה – שירותים"], ["servicesTitle", "כותרת – שירותים"], ["servicesDesc", "תיאור – שירותים"],
+    ["projectsEyebrow", "תגית עליונה – עבודות"], ["projectsTitle", "כותרת – גלריית עבודות"], ["projectsDesc", "תיאור – גלריית עבודות"],
+    ["processEyebrow", "תגית עליונה – איך עובדים"], ["processTitle", "כותרת – איך עובדים"], ["processDesc", "תיאור – איך עובדים"],
+    ["whyEyebrow", "תגית עליונה – יתרונות"], ["whyTitle", "כותרת – יתרונות"], ["whyDesc", "תיאור – יתרונות"],
+    ["testimonialsEyebrow", "תגית עליונה – המלצות"], ["testimonialsTitle", "כותרת – המלצות"], ["testimonialsDesc", "תיאור – המלצות"],
+    ["faqEyebrow", "תגית עליונה – שאלות נפוצות"], ["faqTitle", "כותרת – שאלות נפוצות"], ["faqDesc", "תיאור – שאלות נפוצות"],
+    ["contactEyebrow", "תגית עליונה – יצירת קשר"], ["contactTitle", "כותרת – יצירת קשר"], ["contactDesc", "תיאור – יצירת קשר"],
+    ["contactCardTitle", "כותרת כרטיס פרטי קשר"], ["contactCardDesc", "תיאור כרטיס פרטי קשר"],
+    ["formCardTitle", "כותרת כרטיס טופס הצעת מחיר"], ["formCardDesc", "תיאור כרטיס טופס הצעת מחיר"],
+    ["formWaBtnText", "טקסט כפתור וואטסאפ בטופס"], ["formSubmitBtnText", "טקסט כפתור שליחת פנייה בטופס"]
+  ];
+  host.innerHTML = `<div class="form-row">${fields.map(([k, lbl]) => `
+    <div class="form-group"><label>${lbl}</label><input data-sec-k="${k}"></div>
+  `).join("")}</div>`;
+  host.querySelectorAll("[data-sec-k]").forEach((inp) => {
+    inp.value = s[inp.dataset.secK] || "";
+    inp.oninput = () => { s[inp.dataset.secK] = inp.value; };
+  });
 }
 
 async function persistSingleProject(proj, fallbackOrder = 1) {
@@ -1207,7 +1197,7 @@ async function persistSingleProject(proj, fallbackOrder = 1) {
     category: (proj.category || "שיפוצים").trim(),
     location: (proj.location || "").trim(),
     description: (proj.description || "").trim(),
-    image: imgs[0] || "./work-deck.jpg",
+    image: imgs[0] || "./icon.svg",
     images: imgs,
     order: Number(proj.order ?? fallbackOrder),
     hidden: false
@@ -1217,6 +1207,7 @@ async function persistSingleProject(proj, fallbackOrder = 1) {
 
 function renderAdminProjectsEditor() {
   const host = $("admin-projects-list");
+  if (!host) return;
   const list = state.draftProjects || state.projects;
   host.innerHTML = "";
 
@@ -1292,7 +1283,7 @@ function renderAdminProjectsEditor() {
       if (!files.length) return;
       setCloudStatus("syncing", "מכווץ ומעלה תמונות...");
       try {
-        const existing = getProjectImages(proj).filter((x) => x.startsWith("data:image/") || x.startsWith("http"));
+        const existing = getProjectImages(proj).filter((x) => x.startsWith("data:image/") || x.startsWith("http") || /^\.\/(?:images\/)?\d+\./i.test(x));
         const nextImgs = [...existing];
         for (const file of files) {
           const perImgCap = (nextImgs.length + files.length) > 1 ? 190000 : 520000;
@@ -1357,14 +1348,8 @@ function renderAdminProjectsEditor() {
       try {
         if (String(proj.id).startsWith("auto-img-")) {
           await setDoc(doc(db, "projects", String(proj.id)), {
-            title: "[הוסתר]",
-            category: "",
-            location: "",
-            description: "",
-            image: "",
-            images: [],
-            order: 9999,
-            hidden: true
+            title: "[הוסתר]", category: "", location: "", description: "",
+            image: "", images: [], order: 9999, hidden: true
           });
         } else {
           await deleteDoc(doc(db, "projects", String(proj.id)));
@@ -1397,103 +1382,87 @@ function renderAdminProjectsEditor() {
 
 function renderAdminServicesAndStats() {
   const sHost = $("admin-services-list");
-  sHost.innerHTML = "";
-  state.draftConfig.services.forEach((srv, idx) => {
-    const card = document.createElement("div");
-    card.className = "editor-card";
-    card.innerHTML = `
-      <div class="editor-card-head">
-        <strong>שירות #${idx + 1}</strong>
-        <div style="display:flex;gap:6px;">
-          <button type="button" class="btn btn-ai btn-xs" data-ai-srv>✨ שפר תיאור AI</button>
-          <button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button>
+  if (sHost) {
+    sHost.innerHTML = "";
+    state.draftConfig.services.forEach((srv, idx) => {
+      const card = document.createElement("div");
+      card.className = "editor-card";
+      card.innerHTML = `
+        <div class="editor-card-head">
+          <strong>שירות #${idx + 1}</strong>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-ai btn-xs" data-ai-srv>✨ שפר תיאור AI</button>
+            <button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button>
+          </div>
         </div>
-      </div>
-      <div class="form-row">
-        <div class="form-group"><label>שם השירות</label><input data-f="title"></div>
-        <div class="form-group">
-          <label>אייקון</label>
-          <select data-f="icon">
-            <option value="layers">גבס / שכבות</option>
-            <option value="paint">צבע</option>
-            <option value="wrench">אינסטלציה</option>
-            <option value="building">השבחת מבנים</option>
-            <option value="shield">אחזקת מבנים</option>
-            <option value="sun">עבודות חוץ ודקים</option>
-          </select>
+        <div class="form-row">
+          <div class="form-group"><label>שם השירות</label><input data-f="title"></div>
+          <div class="form-group">
+            <label>אייקון</label>
+            <select data-f="icon">
+              <option value="layers">גבס / שכבות</option>
+              <option value="paint">צבע</option>
+              <option value="wrench">אינסטלציה</option>
+              <option value="building">השבחת מבנים</option>
+              <option value="shield">אחזקת מבנים</option>
+              <option value="sun">עבודות חוץ ודקים</option>
+            </select>
+          </div>
         </div>
-      </div>
-      <div class="form-group" style="margin-bottom:0;"><label>תיאור</label><textarea rows="2" data-f="description"></textarea></div>
-    `;
-    card.querySelectorAll("[data-f]").forEach((inp) => {
-      inp.value = srv[inp.dataset.f] || "";
-      inp.oninput = () => { srv[inp.dataset.f] = inp.value; };
+        <div class="form-group" style="margin-bottom:0;"><label>תיאור</label><textarea rows="2" data-f="description"></textarea></div>
+      `;
+      card.querySelectorAll("[data-f]").forEach((inp) => {
+        inp.value = srv[inp.dataset.f] || "";
+        inp.oninput = () => { srv[inp.dataset.f] = inp.value; };
+      });
+      card.querySelector("[data-ai-srv]").onclick = async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true; btn.textContent = "✨ מנסח...";
+        try {
+          const { text, engine } = await runFreeAI(
+            `נסח תיאור שירות מקצועי ומשכנע (משפט-שניים, עד 25 מילים) עבור השירות "${srv.title}" באתר של אבי חדד שיפוצים. טיוטה קיימת: "${srv.description || ""}".`
+          );
+          srv.description = text;
+          card.querySelector('[data-f="description"]').value = text;
+          showToast(`✨ התיאור שופר (${engine})`, "success");
+        } catch (err) {
+          showToast(`❌ ${err.message}`, "error");
+        } finally {
+          btn.disabled = false; btn.textContent = "✨ שפר תיאור AI";
+        }
+      };
+      card.querySelector("[data-del]").onclick = () => {
+        state.draftConfig.services.splice(idx, 1);
+        renderAdminServicesAndStats();
+      };
+      sHost.appendChild(card);
     });
-    card.querySelector("[data-ai-srv]").onclick = async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      btn.textContent = "✨ מנסח...";
-      try {
-        const { text, engine } = await runFreeAI(
-          `נסח תיאור שירות מקצועי ומשכנע (משפט-שניים, עד 25 מילים) עבור השירות "${srv.title}" באתר של אבי חדד שיפוצים. טיוטה קיימת: "${srv.description || ""}".`
-        );
-        srv.description = text;
-        card.querySelector('[data-f="description"]').value = text;
-        showToast(`✨ התיאור שופר (${engine})`, "success");
-      } catch (err) {
-        showToast(`❌ ${err.message}`, "error");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "✨ שפר תיאור AI";
-      }
-    };
-    card.querySelector("[data-del]").onclick = () => {
-      state.draftConfig.services.splice(idx, 1);
-      renderAdminServicesAndStats();
-    };
-    sHost.appendChild(card);
-  });
+  }
 
   const stHost = $("admin-stats-list");
-  stHost.innerHTML = "";
-  state.draftConfig.stats.forEach((st, idx) => {
-    const card = document.createElement("div");
-    card.className = "editor-card";
-    card.innerHTML = `
-      <div class="editor-card-head"><strong>נתון #${idx + 1}</strong><button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button></div>
-      <div class="form-row">
-        <div class="form-group" style="margin-bottom:0;"><label>ערך מובלט</label><input data-f="value"></div>
-        <div class="form-group" style="margin-bottom:0;"><label>כיתוב</label><input data-f="label"></div>
-      </div>
-    `;
-    card.querySelectorAll("[data-f]").forEach((inp) => {
-      inp.value = st[inp.dataset.f] || "";
-      inp.oninput = () => { st[inp.dataset.f] = inp.value; };
+  if (stHost) {
+    stHost.innerHTML = "";
+    state.draftConfig.stats.forEach((st, idx) => {
+      const card = document.createElement("div");
+      card.className = "editor-card";
+      card.innerHTML = `
+        <div class="editor-card-head"><strong>נתון #${idx + 1}</strong><button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button></div>
+        <div class="form-row">
+          <div class="form-group" style="margin-bottom:0;"><label>ערך מובלט</label><input data-f="value"></div>
+          <div class="form-group" style="margin-bottom:0;"><label>כיתוב</label><input data-f="label"></div>
+        </div>
+      `;
+      card.querySelectorAll("[data-f]").forEach((inp) => {
+        inp.value = st[inp.dataset.f] || "";
+        inp.oninput = () => { st[inp.dataset.f] = inp.value; };
+      });
+      card.querySelector("[data-del]").onclick = () => {
+        state.draftConfig.stats.splice(idx, 1);
+        renderAdminServicesAndStats();
+      };
+      stHost.appendChild(card);
     });
-    card.querySelector("[data-ai-testim]").onclick = async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      btn.textContent = "✨ מנסח...";
-      try {
-        const { text, engine } = await runFreeAI(
-          `נסח המלצת לקוח טבעית ואמינה בעברית (2-3 משפטים קצרים, בגוף ראשון, בלי קלישאות מוגזמות) על אבי חדד שיפוצים. סוג העבודה: "${t.project || "שיפוץ"}", יישוב: "${t.location || ""}", הערות/ציטוט גולמי: "${t.quote || ""}".`
-        );
-        t.quote = text.replace(/^["״]|["״]$/g, "");
-        card.querySelector('[data-f="quote"]').value = t.quote;
-        showToast(`✨ ההמלצה נוסחה (${engine})`, "success");
-      } catch (err) {
-        showToast(`❌ ${err.message}`, "error");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "✨ נסח המלצה AI";
-      }
-    };
-    card.querySelector("[data-del]").onclick = () => {
-      state.draftConfig.testimonials.splice(idx, 1);
-      renderAdminTrustEditor();
-    };
-    tHost.appendChild(card);
-  });
+  }
 
   const pHost = $("admin-process-list");
   if (pHost) {
@@ -1547,84 +1516,103 @@ function renderAdminServicesAndStats() {
 
 function renderAdminTrustEditor() {
   const tHost = $("admin-testimonials-list");
-  tHost.innerHTML = "";
-  state.draftConfig.testimonials.forEach((t, idx) => {
-    const card = document.createElement("div");
-    card.className = "editor-card";
-    card.innerHTML = `
-      <div class="editor-card-head">
-        <strong>המלצה #${idx + 1}</strong>
-        <div style="display:flex;gap:6px;">
-          <button type="button" class="btn btn-ai btn-xs" data-ai-testim>✨ נסח המלצה AI</button>
-          <button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button>
+  if (tHost) {
+    tHost.innerHTML = "";
+    state.draftConfig.testimonials.forEach((t, idx) => {
+      const card = document.createElement("div");
+      card.className = "editor-card";
+      card.innerHTML = `
+        <div class="editor-card-head">
+          <strong>המלצה #${idx + 1}</strong>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-ai btn-xs" data-ai-testim>✨ נסח המלצה AI</button>
+            <button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button>
+          </div>
         </div>
-      </div>
-      <div class="form-row">
-        <div class="form-group"><label>שם הלקוח</label><input data-f="name"></div>
-        <div class="form-group"><label>יישוב</label><input data-f="location"></div>
-      </div>
-      <div class="form-group"><label>סוג העבודה</label><input data-f="project"></div>
-      <div class="form-group" style="margin-bottom:0;"><label>ציטוט ההמלצה</label><textarea rows="2" data-f="quote"></textarea></div>
-    `;
-    card.querySelectorAll("[data-f]").forEach((inp) => {
-      inp.value = t[inp.dataset.f] || "";
-      inp.oninput = () => { t[inp.dataset.f] = inp.value; };
+        <div class="form-row">
+          <div class="form-group"><label>שם הלקוח</label><input data-f="name"></div>
+          <div class="form-group"><label>יישוב</label><input data-f="location"></div>
+        </div>
+        <div class="form-group"><label>סוג העבודה</label><input data-f="project"></div>
+        <div class="form-group" style="margin-bottom:0;"><label>ציטוט ההמלצה</label><textarea rows="2" data-f="quote"></textarea></div>
+      `;
+      card.querySelectorAll("[data-f]").forEach((inp) => {
+        inp.value = t[inp.dataset.f] || "";
+        inp.oninput = () => { t[inp.dataset.f] = inp.value; };
+      });
+      card.querySelector("[data-ai-testim]").onclick = async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true; btn.textContent = "✨ מנסח...";
+        try {
+          const { text, engine } = await runFreeAI(
+            `נסח המלצת לקוח טבעית ואמינה בעברית (2-3 משפטים קצרים, בגוף ראשון, בלי קלישאות מוגזמות) על אבי חדד שיפוצים. סוג העבודה: "${t.project || "שיפוץ"}", יישוב: "${t.location || ""}", הערות/ציטוט גולמי: "${t.quote || ""}".`
+          );
+          t.quote = text.replace(/^["״]|["״]$/g, "");
+          card.querySelector('[data-f="quote"]').value = t.quote;
+          showToast(`✨ ההמלצה נוסחה (${engine})`, "success");
+        } catch (err) {
+          showToast(`❌ ${err.message}`, "error");
+        } finally {
+          btn.disabled = false; btn.textContent = "✨ נסח המלצה AI";
+        }
+      };
+      card.querySelector("[data-del]").onclick = () => {
+        state.draftConfig.testimonials.splice(idx, 1);
+        renderAdminTrustEditor();
+      };
+      tHost.appendChild(card);
     });
-    card.querySelector("[data-del]").onclick = () => {
-      state.draftConfig.testimonials.splice(idx, 1);
-      renderAdminTrustEditor();
-    };
-    tHost.appendChild(card);
-  });
+  }
 
   const fHost = $("admin-faqs-list");
-  fHost.innerHTML = "";
-  state.draftConfig.faqs.forEach((f, idx) => {
-    const card = document.createElement("div");
-    card.className = "editor-card";
-    card.innerHTML = `
-      <div class="editor-card-head">
-        <strong>שאלה #${idx + 1}</strong>
-        <div style="display:flex;gap:6px;">
-          <button type="button" class="btn btn-ai btn-xs" data-ai-faq>✨ נסח תשובה AI</button>
-          <button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button>
+  if (fHost) {
+    fHost.innerHTML = "";
+    state.draftConfig.faqs.forEach((f, idx) => {
+      const card = document.createElement("div");
+      card.className = "editor-card";
+      card.innerHTML = `
+        <div class="editor-card-head">
+          <strong>שאלה #${idx + 1}</strong>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-ai btn-xs" data-ai-faq>✨ נסח תשובה AI</button>
+            <button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button>
+          </div>
         </div>
-      </div>
-      <div class="form-group"><label>השאלה</label><input data-f="question"></div>
-      <div class="form-group" style="margin-bottom:0;"><label>התשובה</label><textarea rows="2" data-f="answer"></textarea></div>
-    `;
-    card.querySelectorAll("[data-f]").forEach((inp) => {
-      inp.value = f[inp.dataset.f] || "";
-      inp.oninput = () => { f[inp.dataset.f] = inp.value; };
+        <div class="form-group"><label>השאלה</label><input data-f="question"></div>
+        <div class="form-group" style="margin-bottom:0;"><label>התשובה</label><textarea rows="2" data-f="answer"></textarea></div>
+      `;
+      card.querySelectorAll("[data-f]").forEach((inp) => {
+        inp.value = f[inp.dataset.f] || "";
+        inp.oninput = () => { f[inp.dataset.f] = inp.value; };
+      });
+      card.querySelector("[data-ai-faq]").onclick = async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true; btn.textContent = "✨ מנסח...";
+        try {
+          const { text, engine } = await runFreeAI(
+            `ענה בצורה ברורה, מקצועית ומרגיעה (2-3 משפטים) על השאלה הנפוצה הבאה באתר של אבי חדד שיפוצים: "${f.question}". תשובה קיימת/רמז: "${f.answer || ""}".`
+          );
+          f.answer = text;
+          card.querySelector('[data-f="answer"]').value = text;
+          showToast(`✨ התשובה נוסחה (${engine})`, "success");
+        } catch (err) {
+          showToast(`❌ ${err.message}`, "error");
+        } finally {
+          btn.disabled = false; btn.textContent = "✨ נסח תשובה AI";
+        }
+      };
+      card.querySelector("[data-del]").onclick = () => {
+        state.draftConfig.faqs.splice(idx, 1);
+        renderAdminTrustEditor();
+      };
+      fHost.appendChild(card);
     });
-    card.querySelector("[data-ai-faq]").onclick = async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      btn.textContent = "✨ מנסח...";
-      try {
-        const { text, engine } = await runFreeAI(
-          `ענה בצורה ברורה, מקצועית ומרגיעה (2-3 משפטים) על השאלה הנפוצה הבאה באתר של אבי חדד שיפוצים: "${f.question}". תשובה קיימת/רמז: "${f.answer || ""}".`
-        );
-        f.answer = text;
-        card.querySelector('[data-f="answer"]').value = text;
-        showToast(`✨ התשובה נוסחה (${engine})`, "success");
-      } catch (err) {
-        showToast(`❌ ${err.message}`, "error");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "✨ נסח תשובה AI";
-      }
-    };
-    card.querySelector("[data-del]").onclick = () => {
-      state.draftConfig.faqs.splice(idx, 1);
-      renderAdminTrustEditor();
-    };
-    fHost.appendChild(card);
-  });
+  }
 }
 
 function renderAdminLeads() {
   const host = $("admin-leads-list");
+  if (!host) return;
   if (!state.leads.length) {
     host.innerHTML = '<div class="editor-card" style="text-align:center;color:var(--text-muted);">אין עדיין פניות שהושארו דרך הטופס באתר.</div>';
     return;
@@ -1719,7 +1707,7 @@ async function seedDefaultDataToCloud() {
 }
 
 // =========================================================================
-// Event Listeners, PWA & Service Worker
+// PWA, Service Worker, Theme & Events
 // =========================================================================
 function initPwaAndServiceWorker() {
   if ("serviceWorker" in navigator) {
@@ -1741,65 +1729,62 @@ function initPwaAndServiceWorker() {
   }
 
   const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-  const installBtns = [$("install-pwa-btn"), $("header-install-btn")].filter(Boolean);
+  const installBtn = $("install-pwa-btn");
+  if (installBtn && isStandalone) installBtn.classList.add("is-installed");
 
-  if (isStandalone) {
-    installBtns.forEach((b) => b.classList.add("is-installed"));
+  if (installBtn) {
+    installBtn.onclick = async () => {
+      if (deferredPwaPrompt) {
+        deferredPwaPrompt.prompt();
+        const choice = await deferredPwaPrompt.userChoice;
+        if (choice?.outcome === "accepted") {
+          installBtn.classList.add("is-installed");
+          showToast("✅ האפליקציה הותקנה למסך הבית!", "success");
+        }
+        deferredPwaPrompt = null;
+        return;
+      }
+
+      const ua = navigator.userAgent || "";
+      const isIOS = /iPhone|iPad|iPod/i.test(ua);
+      const isAndroid = /Android/i.test(ua);
+      const body = $("pwa-install-guide-body");
+      if (body) {
+        if (isIOS) {
+          body.innerHTML = `
+            <p style="margin-top:0;"><strong>להתקנה באייפון / אייפד (Safari):</strong></p>
+            <ol style="padding-right:20px;margin:0;">
+              <li>לחץ על כפתור ה<strong>שיתוף</strong> (ריבוע עם חץ למעלה) בתחתית המסך.</li>
+              <li>גלול למטה ובחר <strong>"הוסף למסך הבית" (Add to Home Screen)</strong>.</li>
+              <li>לחץ <strong>"הוסף"</strong> — האייקון של HADAD-360 יופיע כאפליקציה על המסך.</li>
+            </ol>`;
+        } else if (isAndroid) {
+          body.innerHTML = `
+            <p style="margin-top:0;"><strong>להתקנה באנדרואיד (Chrome):</strong></p>
+            <ol style="padding-right:20px;margin:0;">
+              <li>לחץ על תפריט <strong>3 הנקודות (⋮)</strong> בפינה העליונה של הדפדפן.</li>
+              <li>בחר <strong>"התקן אפליקציה" (Install app)</strong> או <strong>"הוסף למסך הבית"</strong>.</li>
+              <li>אשר <strong>"התקן"</strong> — והאתר ייפתח כאפליקציה מלאה.</li>
+            </ol>`;
+        } else {
+          body.innerHTML = `
+            <p style="margin-top:0;"><strong>להתקנה כאפליקציה במחשב:</strong></p>
+            <p style="margin:0;">בדפדפן <strong>Chrome</strong> או <strong>Edge</strong>, לחץ על אייקון ההתקנה שבצד שורת הכתובת למעלה (או בתפריט ⋮ ← שמירה ושיתוף ← התקן אפליקציה).</p>`;
+        }
+      }
+      openModal("pwa-install-modal");
+    };
   }
-
-  const triggerPwaInstall = async () => {
-    if (deferredPwaPrompt) {
-      deferredPwaPrompt.prompt();
-      const choice = await deferredPwaPrompt.userChoice;
-      if (choice?.outcome === "accepted") {
-        installBtns.forEach((b) => b.classList.add("is-installed"));
-        showToast("✅ האפליקציה הותקנה למסך הבית!", "success");
-      }
-      deferredPwaPrompt = null;
-      return;
-    }
-
-    const ua = navigator.userAgent || "";
-    const isIOS = /iPhone|iPad|iPod/i.test(ua);
-    const isAndroid = /Android/i.test(ua);
-    const body = $("pwa-install-guide-body");
-    if (body) {
-      if (isIOS) {
-        body.innerHTML = `
-          <p style="margin-top:0;"><strong>להתקנה באייפון / אייפד (Safari):</strong></p>
-          <ol style="padding-right:20px;margin:0;">
-            <li>לחץ על כפתור ה<strong>שיתוף</strong> (ריבוע עם חץ למעלה) בתחתית המסך.</li>
-            <li>גלול למטה ובחר <strong>"הוסף למסך הבית" (Add to Home Screen)</strong>.</li>
-            <li>לחץ <strong>"הוסף"</strong> — האייקון של אבי חדד יופיע כאפליקציה על המסך.</li>
-          </ol>`;
-      } else if (isAndroid) {
-        body.innerHTML = `
-          <p style="margin-top:0;"><strong>להתקנה באנדרואיד (Chrome):</strong></p>
-          <ol style="padding-right:20px;margin:0;">
-            <li>לחץ על תפריט <strong>3 הנקודות (⋮)</strong> בפינה העליונה של הדפדפן.</li>
-            <li>בחר <strong>"התקן אפליקציה" (Install app)</strong> או <strong>"הוסף למסך הבית"</strong>.</li>
-            <li>אשר <strong>"התקן"</strong> — והאתר ייפתח כאפליקציה מלאה.</li>
-          </ol>`;
-      } else {
-        body.innerHTML = `
-          <p style="margin-top:0;"><strong>להתקנה כאפליקציה במחשב:</strong></p>
-          <p style="margin:0;">בדפדפן <strong>Chrome</strong> או <strong>Edge</strong>, לחץ על אייקון ההתקנה שבצד שורת הכתובת למעלה (או בתפריט ⋮ ← שמירה ושיתוף ← התקן אפליקציה).</p>`;
-      }
-    }
-    openModal("pwa-install-modal");
-  };
-
-  installBtns.forEach((b) => { b.onclick = triggerPwaInstall; });
 
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredPwaPrompt = e;
-    installBtns.forEach((b) => b.classList.remove("is-installed"));
+    if (installBtn) installBtn.classList.remove("is-installed");
   });
 
   window.addEventListener("appinstalled", () => {
     deferredPwaPrompt = null;
-    installBtns.forEach((b) => b.classList.add("is-installed"));
+    if (installBtn) installBtn.classList.add("is-installed");
     showToast("✅ האפליקציה הותקנה בהצלחה!", "success");
   });
 }
@@ -1808,46 +1793,54 @@ function initTheme() {
   const saved = localStorage.getItem("avi_theme");
   const isDark = saved === "dark";
   document.body.classList.toggle("dark-mode", isDark);
-  $("theme-toggle-btn").textContent = isDark ? "☀️" : "🌙";
+  if ($("theme-toggle-btn")) $("theme-toggle-btn").textContent = isDark ? "☀️" : "🌙";
 
-  $("theme-toggle-btn").onclick = () => {
-    const nextDark = !document.body.classList.contains("dark-mode");
-    document.body.classList.toggle("dark-mode", nextDark);
-    localStorage.setItem("avi_theme", nextDark ? "dark" : "light");
-    $("theme-toggle-btn").textContent = nextDark ? "☀️" : "🌙";
-  };
+  if ($("theme-toggle-btn")) {
+    $("theme-toggle-btn").onclick = () => {
+      const nextDark = !document.body.classList.contains("dark-mode");
+      document.body.classList.toggle("dark-mode", nextDark);
+      localStorage.setItem("avi_theme", nextDark ? "dark" : "light");
+      $("theme-toggle-btn").textContent = nextDark ? "☀️" : "🌙";
+    };
+  }
 }
 
 function setupEventListeners() {
   window.addEventListener("scroll", () => {
-    $("site-header").classList.toggle("scrolled", window.scrollY > 12);
+    $("site-header")?.classList.toggle("scrolled", window.scrollY > 12);
   }, { passive: true });
 
   // Mobile nav
   const toggle = $("menu-toggle");
   const nav = $("main-nav");
-  toggle.onclick = () => {
-    const open = nav.classList.toggle("open");
-    toggle.setAttribute("aria-expanded", String(open));
-  };
-  nav.querySelectorAll("a").forEach((a) => {
-    a.onclick = () => {
-      nav.classList.remove("open");
-      toggle.setAttribute("aria-expanded", "false");
+  if (toggle && nav) {
+    toggle.onclick = () => {
+      const open = nav.classList.toggle("open");
+      toggle.setAttribute("aria-expanded", String(open));
     };
-  });
+    nav.querySelectorAll("a").forEach((a) => {
+      a.onclick = () => {
+        nav.classList.remove("open");
+        toggle.setAttribute("aria-expanded", "false");
+      };
+    });
+  }
 
-  // Hero Showcase Controls
-  if ($("hero-prev-btn")) $("hero-prev-btn").onclick = () => { renderHeroSlide(state.heroSlideIndex - 1); restartHeroAutoplay(); };
-  if ($("hero-next-btn")) $("hero-next-btn").onclick = () => { renderHeroSlide(state.heroSlideIndex + 1); restartHeroAutoplay(); };
-  if ($("hero-featured-img")) $("hero-featured-img").onclick = () => openLightboxWithList(state.heroSlides, state.heroSlideIndex);
+  // Hero Showcase Controls & Touch Swipe
+  if ($("hero-prev-btn")) $("hero-prev-btn").onclick = (e) => { e.stopPropagation(); renderHeroSlide(state.heroSlideIndex - 1); restartHeroAutoplay(); };
+  if ($("hero-next-btn")) $("hero-next-btn").onclick = (e) => { e.stopPropagation(); renderHeroSlide(state.heroSlideIndex + 1); restartHeroAutoplay(); };
+  if ($("hero-featured-img")) {
+    $("hero-featured-img").onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openLightboxWithList(state.heroSlides, state.heroSlideIndex);
+    };
+  }
   if ($("hero-showcase")) {
     $("hero-showcase").addEventListener("mouseenter", () => { state.heroPaused = true; });
     $("hero-showcase").addEventListener("mouseleave", () => { state.heroPaused = false; });
     let swipeStartX = 0;
-    $("hero-showcase").addEventListener("touchstart", (e) => {
-      swipeStartX = e.touches[0].clientX;
-    }, { passive: true });
+    $("hero-showcase").addEventListener("touchstart", (e) => { swipeStartX = e.touches[0].clientX; }, { passive: true });
     $("hero-showcase").addEventListener("touchend", (e) => {
       const dx = e.changedTouches[0].clientX - swipeStartX;
       if (Math.abs(dx) > 45) {
@@ -1857,19 +1850,37 @@ function setupEventListeners() {
     }, { passive: true });
   }
 
-  // Lightbox
-  $("lightbox-close").onclick = closeLightbox;
-  $("lightbox").onclick = (e) => { if (e.target === $("lightbox")) closeLightbox(); };
-  $("lightbox-prev").onclick = () => {
-    if (!state.lightboxItems.length) return;
-    state.lightboxIndex = (state.lightboxIndex - 1 + state.lightboxItems.length) % state.lightboxItems.length;
-    showLightboxSlide();
-  };
-  $("lightbox-next").onclick = () => {
-    if (!state.lightboxItems.length) return;
-    state.lightboxIndex = (state.lightboxIndex + 1) % state.lightboxItems.length;
-    showLightboxSlide();
-  };
+  // Lightbox + Touch Swipe
+  if ($("lightbox-close")) $("lightbox-close").onclick = closeLightbox;
+  if ($("lightbox")) {
+    $("lightbox").onclick = (e) => { if (e.target === $("lightbox")) closeLightbox(); };
+    let lbSwipeX = 0;
+    $("lightbox").addEventListener("touchstart", (e) => { lbSwipeX = e.touches[0].clientX; }, { passive: true });
+    $("lightbox").addEventListener("touchend", (e) => {
+      const dx = e.changedTouches[0].clientX - lbSwipeX;
+      if (Math.abs(dx) > 45 && state.lightboxItems.length > 1) {
+        state.lightboxIndex = (state.lightboxIndex + (dx > 0 ? -1 : 1) + state.lightboxItems.length) % state.lightboxItems.length;
+        showLightboxSlide();
+      }
+    }, { passive: true });
+  }
+  if ($("lightbox-prev")) {
+    $("lightbox-prev").onclick = (e) => {
+      e.stopPropagation();
+      if (!state.lightboxItems.length) return;
+      state.lightboxIndex = (state.lightboxIndex - 1 + state.lightboxItems.length) % state.lightboxItems.length;
+      showLightboxSlide();
+    };
+  }
+  if ($("lightbox-next")) {
+    $("lightbox-next").onclick = (e) => {
+      e.stopPropagation();
+      if (!state.lightboxItems.length) return;
+      state.lightboxIndex = (state.lightboxIndex + 1) % state.lightboxItems.length;
+      showLightboxSlide();
+    };
+  }
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       closeLightbox();
@@ -1878,56 +1889,72 @@ function setupEventListeners() {
       closeModal("pwa-install-modal");
       closeModal("share-modal");
     }
-    if ($("lightbox").classList.contains("open")) {
-      if (e.key === "ArrowRight") $("lightbox-prev").click();
-      if (e.key === "ArrowLeft") $("lightbox-next").click();
+    if ($("lightbox")?.classList.contains("open")) {
+      if (e.key === "ArrowRight") $("lightbox-prev")?.click();
+      if (e.key === "ArrowLeft") $("lightbox-next")?.click();
     }
   });
 
-  // Modals close buttons
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
     btn.onclick = () => closeModal(btn.dataset.closeModal);
   });
 
-  // Admin entry & auth
-  $("open-admin-entry-btn").onclick = () => {
-    if (state.isAdmin) openAdminStudio();
-    else openModal("admin-login-modal");
-  };
-  $("open-admin-studio-btn").onclick = openAdminStudio;
-  $("google-admin-login-btn").onclick = handleGoogleAdminLogin;
-  $("admin-logout-btn").onclick = async () => {
-    if (auth) await signOut(auth);
-    closeModal("admin-studio-modal");
-    showToast("התנתקת ממצב הניהול");
-  };
+  // Share buttons
+  ["header-share-btn", "hero-share-btn", "mobile-share-btn", "footer-share-btn"].forEach((id) => {
+    if ($(id)) $(id).onclick = openShareFlow;
+  });
+  if ($("share-copy-btn")) {
+    $("share-copy-btn").onclick = async () => {
+      const url = $("share-url-input")?.value || window.location.href;
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        $("share-url-input")?.select();
+        document.execCommand("copy");
+      }
+      showToast("📋 קישור האתר הועתק!", "success");
+    };
+  }
 
-  // Admin Tabs
+  // Admin entry & auth
+  if ($("open-admin-entry-btn")) {
+    $("open-admin-entry-btn").onclick = () => {
+      if (state.isAdmin) openAdminStudio();
+      else openModal("admin-login-modal");
+    };
+  }
+  if ($("open-admin-studio-btn")) $("open-admin-studio-btn").onclick = openAdminStudio;
+  if ($("google-admin-login-btn")) $("google-admin-login-btn").onclick = handleGoogleAdminLogin;
+  if ($("admin-logout-btn")) {
+    $("admin-logout-btn").onclick = async () => {
+      if (auth) await signOut(auth);
+      closeModal("admin-studio-modal");
+      showToast("התנתקת ממצב הניהול");
+    };
+  }
+
+  // Admin tabs
   document.querySelectorAll(".admin-tab-btn").forEach((btn) => {
     btn.onclick = () => {
       document.querySelectorAll(".admin-tab-btn").forEach((b) => b.classList.remove("active"));
       document.querySelectorAll(".admin-panel").forEach((p) => p.classList.remove("active"));
       btn.classList.add("active");
-      $(btn.dataset.adminTab).classList.add("active");
+      $(btn.dataset.adminTab)?.classList.add("active");
     };
   });
 
-  // Admin Add Buttons
-  $("admin-add-project-btn").onclick = async () => {
-    if (!db || !state.isAdmin) return;
-    const newId = `proj-${Date.now()}`;
-    const newProj = {
-      title: "עבודה חדשה",
-      category: "שיפוצים",
-      location: "",
-      description: "",
-      image: "./work-deck.jpg",
-      order: 0
+  // Admin add / upload buttons
+  if ($("admin-add-project-btn")) {
+    $("admin-add-project-btn").onclick = async () => {
+      if (!db || !state.isAdmin) return;
+      const newId = `proj-${Date.now()}`;
+      await setDoc(doc(db, "projects", newId), {
+        title: "עבודה חדשה", category: "שיפוצים", location: "", description: "",
+        image: "./icon.svg", images: [], order: 0, hidden: false
+      });
+      showToast("➕ נוספה עבודה חדשה — העלה תמונה וערוך פרטים", "success");
     };
-    await setDoc(doc(db, "projects", newId), newProj);
-    showToast("➕ נוספה עבודה חדשה — העלה תמונה וערוך פרטים", "success");
-  };
-
+  }
   if ($("admin-multi-upload-input")) {
     $("admin-multi-upload-input").onchange = async (e) => {
       const files = Array.from(e.target.files || []);
@@ -1939,16 +1966,12 @@ function setupEventListeners() {
           const newId = `proj-${Date.now()}-${i}`;
           await setDoc(doc(db, "projects", newId), {
             title: `עבודה חדשה #${state.projects.length + i + 1}`,
-            category: "שיפוצים",
-            location: "",
-            description: "",
-            image: compressed,
-            images: [compressed],
-            order: 0
+            category: "שיפוצים", location: "", description: "",
+            image: compressed, images: [compressed], order: 0, hidden: false
           });
         }
         setCloudStatus("online", "מסונכרן לענן ✓");
-        showToast(`✅ הועלו ${files.length} עבודות חדשות! ניתן לערוך כותרת ותיאור לכל אחת.`, "success");
+        showToast(`✅ הועלו ${files.length} עבודות חדשות!`, "success");
       } catch (err) {
         showToast(`❌ שגיאה בהעלאה: ${err.message}`, "error");
       } finally {
@@ -1974,37 +1997,19 @@ function setupEventListeners() {
     state.draftConfig.whyUs.push({ title: "יתרון חדש", description: "" });
     renderAdminServicesAndStats();
   };
-  $("admin-add-testimonial-btn").onclick = () => {
+  if ($("admin-add-testimonial-btn")) $("admin-add-testimonial-btn").onclick = () => {
     state.draftConfig.testimonials.push({ name: "שם הלקוח", location: "", project: "", quote: "" });
     renderAdminTrustEditor();
   };
-  $("admin-add-faq-btn").onclick = () => {
+  if ($("admin-add-faq-btn")) $("admin-add-faq-btn").onclick = () => {
     state.draftConfig.faqs.push({ question: "שאלה חדשה?", answer: "" });
     renderAdminTrustEditor();
   };
 
-  $("save-all-config-btn").onclick = saveAllConfigToCloud;
-  $("seed-default-cloud-btn").onclick = seedDefaultDataToCloud;
+  if ($("save-all-config-btn")) $("save-all-config-btn").onclick = saveAllConfigToCloud;
+  if ($("seed-default-cloud-btn")) $("seed-default-cloud-btn").onclick = seedDefaultDataToCloud;
 
-  // Share buttons & copy link
-  ["header-share-btn", "hero-share-btn", "mobile-share-btn"].forEach((id) => {
-    if ($(id)) $(id).onclick = openShareFlow;
-  });
-  if ($("share-copy-btn")) {
-    $("share-copy-btn").onclick = async () => {
-      const url = $("share-url-input")?.value || window.location.href;
-      try {
-        await navigator.clipboard.writeText(url);
-        showToast("📋 קישור האתר הועתק!", "success");
-      } catch {
-        $("share-url-input")?.select();
-        document.execCommand("copy");
-        showToast("📋 קישור האתר הועתק!", "success");
-      }
-    };
-  }
-
-  // AI Settings, Test, Hero Polish & Free Copywriter Sandbox
+  // AI settings & sandbox
   if ($("ai-save-keys-btn")) {
     $("ai-save-keys-btn").onclick = () => {
       saveAiConfigFromUi();
@@ -2030,8 +2035,7 @@ function setupEventListeners() {
   if ($("ai-polish-hero-btn")) {
     $("ai-polish-hero-btn").onclick = async (e) => {
       const btn = e.currentTarget;
-      btn.disabled = true;
-      btn.textContent = "✨ משפר...";
+      btn.disabled = true; btn.textContent = "✨ משפר...";
       try {
         const h = state.draftConfig.hero;
         const prompt = `שפר את כותרת הפתיחה והתיאור הקצר לראש האתר של אבי חדד שיפוצים כך שיהיו חדים, אמינים ומושכים לקוחות. כותרת נוכחית: "${h.headline}", תיאור נוכחי: "${h.description}". החזר JSON בלבד במבנה: {"headline":"...","description":"..."}`;
@@ -2043,8 +2047,7 @@ function setupEventListeners() {
       } catch (err) {
         showToast(`❌ ${err.message}`, "error");
       } finally {
-        btn.disabled = false;
-        btn.textContent = "✨ שפר כותרת ותיאור עם AI";
+        btn.disabled = false; btn.textContent = "✨ שפר כותרת ותיאור עם AI";
       }
     };
   }
@@ -2053,8 +2056,7 @@ function setupEventListeners() {
       const input = ($("ai-sandbox-input")?.value || "").trim();
       if (!input) { showToast("נא לכתוב קודם כמה מילים או פרטים לניסוח", "error"); return; }
       const btn = e.currentTarget;
-      btn.disabled = true;
-      btn.textContent = "✨ מנסח...";
+      btn.disabled = true; btn.textContent = "✨ מנסח...";
       try {
         const typeMap = {
           project: "תיאור עבודה מקצועי לגלריית האתר (כותרת + תיאור קצר)",
@@ -2075,8 +2077,7 @@ function setupEventListeners() {
       } catch (err) {
         showToast(`❌ ${err.message}`, "error");
       } finally {
-        btn.disabled = false;
-        btn.textContent = "✨ נסח עבורי עם AI";
+        btn.disabled = false; btn.textContent = "✨ נסח עבורי עם AI";
       }
     };
   }
@@ -2089,48 +2090,46 @@ function setupEventListeners() {
     };
   }
 
-  // Backup Export / Import
-  $("export-backup-btn").onclick = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      config: state.config,
-      projects: state.projects
+  // Backup export / import
+  if ($("export-backup-btn")) {
+    $("export-backup-btn").onclick = () => {
+      const payload = { exportedAt: new Date().toISOString(), config: state.config, projects: state.projects };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `hadad360-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast("📤 קובץ הגיבוי ירד בהצלחה", "success");
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `avi-hadad-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-    showToast("📤 קובץ הגיבוי ירד בהצלחה", "success");
-  };
-
-  $("import-backup-file").onchange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file || !db || !state.isAdmin) return;
-    try {
-      const parsed = JSON.parse(await file.text());
-      if (!parsed.config || !Array.isArray(parsed.projects)) throw new Error("פורמט קובץ לא תקין");
-      const batch = writeBatch(db);
-      batch.set(doc(db, "siteConfig", "main"), parsed.config);
-      parsed.projects.forEach((p, idx) => {
-        const { id, ...rest } = p;
-        batch.set(doc(db, "projects", id || `proj-${Date.now()}-${idx}`), { ...rest, order: rest.order ?? idx + 1 });
-      });
-      await batch.commit();
-      showToast("✅ הגיבוי שוחזר ופורסם לענן בהצלחה!", "success");
-      closeModal("admin-studio-modal");
-    } catch (err) {
-      showToast(`❌ הייבוא נכשל: ${err.message}`, "error");
-    } finally {
-      e.target.value = "";
-    }
-  };
+  }
+  if ($("import-backup-file")) {
+    $("import-backup-file").onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file || !db || !state.isAdmin) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        if (!parsed.config || !Array.isArray(parsed.projects)) throw new Error("פורמט קובץ לא תקין");
+        const batch = writeBatch(db);
+        batch.set(doc(db, "siteConfig", "main"), parsed.config);
+        parsed.projects.forEach((p, idx) => {
+          const { id, ...rest } = p;
+          batch.set(doc(db, "projects", id || `proj-${Date.now()}-${idx}`), { ...rest, order: rest.order ?? idx + 1, hidden: false });
+        });
+        await batch.commit();
+        showToast("✅ הגיבוי שוחזר ופורסם לענן בהצלחה!", "success");
+        closeModal("admin-studio-modal");
+      } catch (err) {
+        showToast(`❌ הייבוא נכשל: ${err.message}`, "error");
+      } finally {
+        e.target.value = "";
+      }
+    };
+  }
 
   // Contact / Lead Form
   const form = $("lead-form");
   const statusEl = $("form-status");
-
   function getLeadValues() {
     const name = $("lead-name").value.trim();
     const phone = $("lead-phone").value.trim();
@@ -2145,81 +2144,72 @@ function setupEventListeners() {
     return { name, phone, service, city, details };
   }
 
-  $("send-wa-btn").onclick = () => {
-    const vals = getLeadValues();
-    if (!vals) return;
-    const b = state.config.business || DEFAULT_SITE_CONFIG.business;
-    const msg = [
-      `שלום ${b.ownerName || "אבי"}, פנייה חדשה מהאתר:`,
-      `שם: ${vals.name}`,
-      `טלפון: ${vals.phone}`,
-      `תחום עבודה: ${vals.service}`,
-      vals.city ? `אזור: ${vals.city}` : "",
-      vals.details ? `פרטים: ${vals.details}` : ""
-    ].filter(Boolean).join("\n");
-
-    statusEl.textContent = "פותח וואטסאפ עם ההודעה המוכנה...";
-    statusEl.className = "form-status success";
-    window.open(buildWhatsAppUrl(b.whatsappNumber, msg), "_blank", "noopener,noreferrer");
-  };
-
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const vals = getLeadValues();
-    if (!vals) return;
-
-    const b = state.config.business || DEFAULT_SITE_CONFIG.business;
-    const btn = $("send-form-btn");
-    btn.disabled = true;
-    statusEl.textContent = "שולח את הפנייה...";
-    statusEl.className = "form-status";
-
-    try {
-      let sentToCloud = false;
-
-      // 1. שמירה מאובטחת לתיבת הפניות בענן (Firestore)
-      if (db && isFirebaseConfigured()) {
-        await setDoc(doc(db, "leads", `lead-${Date.now()}`), {
-          ...vals,
-          status: "new",
-          createdAt: new Date().toISOString()
-        });
-        sentToCloud = true;
-      }
-
-      // 2. שליחה מקבילה ל-Formspree אם הוגדר
-      if (b.formspreeEndpoint && b.formspreeEndpoint.startsWith("https://")) {
-        await fetch(b.formspreeEndpoint, {
-          method: "POST",
-          headers: { Accept: "application/json", "Content-Type": "application/json" },
-          body: JSON.stringify(vals)
-        });
-        sentToCloud = true;
-      }
-
-      if (sentToCloud) {
-        statusEl.textContent = "✅ הפנייה התקבלה בהצלחה! אבי יחזור אליך בהקדם.";
-        statusEl.className = "form-status success";
-        form.reset();
-      } else {
-        // גיבוי mailto אם טרם חובר Firebase
-        const subject = encodeURIComponent(`פנייה חדשה מהאתר – ${vals.service} (${vals.name})`);
-        const body = encodeURIComponent(`שם: ${vals.name}\nטלפון: ${vals.phone}\nתחום: ${vals.service}\nאזור: ${vals.city}\n\nפרטים:\n${vals.details}`);
-        window.location.href = `mailto:${b.email}?subject=${subject}&body=${body}`;
-        statusEl.textContent = "פותח את תוכנת המייל לשליחת ההודעה...";
-        statusEl.className = "form-status success";
-      }
-    } catch (err) {
-      statusEl.textContent = "אירעה שגיאה בשליחה. מומלץ ללחוץ על כפתור הוואטסאפ או להתקשר ישירות.";
-      statusEl.className = "form-status error";
-    } finally {
-      btn.disabled = false;
-    }
-  };
-
-  if (window.location.hash === "#admin") {
-    openModal("admin-login-modal");
+  if ($("send-wa-btn")) {
+    $("send-wa-btn").onclick = () => {
+      const vals = getLeadValues();
+      if (!vals) return;
+      const b = state.config.business || DEFAULT_SITE_CONFIG.business;
+      const msg = [
+        `שלום ${b.ownerName || "אבי"}, פנייה חדשה מהאתר:`,
+        `שם: ${vals.name}`,
+        `טלפון: ${vals.phone}`,
+        `תחום עבודה: ${vals.service}`,
+        vals.city ? `אזור: ${vals.city}` : "",
+        vals.details ? `פרטים: ${vals.details}` : ""
+      ].filter(Boolean).join("\n");
+      statusEl.textContent = "פותח וואטסאפ עם ההודעה המוכנה...";
+      statusEl.className = "form-status success";
+      window.open(buildWhatsAppUrl(b.whatsappNumber, msg), "_blank", "noopener,noreferrer");
+    };
   }
+
+  if (form) {
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const vals = getLeadValues();
+      if (!vals) return;
+      const b = state.config.business || DEFAULT_SITE_CONFIG.business;
+      const btn = $("send-form-btn");
+      btn.disabled = true;
+      statusEl.textContent = "שולח את הפנייה...";
+      statusEl.className = "form-status";
+      try {
+        let sentToCloud = false;
+        if (db && isFirebaseConfigured()) {
+          await setDoc(doc(db, "leads", `lead-${Date.now()}`), {
+            ...vals, status: "new", createdAt: new Date().toISOString()
+          });
+          sentToCloud = true;
+        }
+        if (b.formspreeEndpoint && b.formspreeEndpoint.startsWith("https://")) {
+          await fetch(b.formspreeEndpoint, {
+            method: "POST",
+            headers: { Accept: "application/json", "Content-Type": "application/json" },
+            body: JSON.stringify(vals)
+          });
+          sentToCloud = true;
+        }
+        if (sentToCloud) {
+          statusEl.textContent = "✅ הפנייה התקבלה בהצלחה! אבי יחזור אליך בהקדם.";
+          statusEl.className = "form-status success";
+          form.reset();
+        } else {
+          const subject = encodeURIComponent(`פנייה חדשה מהאתר – ${vals.service} (${vals.name})`);
+          const body = encodeURIComponent(`שם: ${vals.name}\nטלפון: ${vals.phone}\nתחום: ${vals.service}\nאזור: ${vals.city}\n\nפרטים:\n${vals.details}`);
+          window.location.href = `mailto:${b.email}?subject=${subject}&body=${body}`;
+          statusEl.textContent = "פותח את תוכנת המייל לשליחת ההודעה...";
+          statusEl.className = "form-status success";
+        }
+      } catch {
+        statusEl.textContent = "אירעה שגיאה בשליחה. מומלץ ללחוץ על כפתור הוואטסאפ או להתקשר ישירות.";
+        statusEl.className = "form-status error";
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  }
+
+  if (window.location.hash === "#admin") openModal("admin-login-modal");
 }
 
 // =========================================================================
@@ -2230,7 +2220,6 @@ async function boot() {
   initPwaAndServiceWorker();
   setupEventListeners();
 
-  // טעינה מיידית ממטמון מקומי (אם קיים) או מברירת המחדל
   const [cachedCfg, cachedCloud, cachedAuto] = await Promise.all([
     fastCache.get("config"),
     fastCache.get("cloudProjects"),
@@ -2244,7 +2233,6 @@ async function boot() {
   rebuildMergedProjects();
   initFirebase();
 
-  // איתור אוטומטי של כל תמונה ממוספרת (1.jpg, 2.png, 3.webp...) שהועלתה לגיטהאב
   discoverNumberedImages().then(() => rebuildMergedProjects());
 }
 
