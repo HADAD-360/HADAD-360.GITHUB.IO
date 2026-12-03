@@ -407,46 +407,52 @@ function renderBusinessAndHero() {
   const waHref = buildWhatsAppUrl(b.whatsappNumber, defaultWaMsg);
   const telHref = `tel:${(b.phoneClean || b.phoneDisplay || "").replace(/\D/g, "")}`;
 
+  const setText = (id, val) => { const el = $(id); if (el) el.textContent = val; };
+  const setHref = (id, val) => { const el = $(id); if (el) el.href = val; };
+
   document.title = b.siteTitle || "HADAD-360";
-  $("brand-first").textContent = b.brandFirst || "";
-  $("brand-last").textContent = b.brandLast || "";
-  $("brand-subtitle").textContent = b.subtitle || "";
+  setText("brand-first", b.brandFirst || "");
+  setText("brand-last", b.brandLast || "");
+  setText("brand-subtitle", b.subtitle || "");
 
-  $("header-phone-btn").href = telHref;
-  $("header-phone-text").textContent = b.phoneDisplay || "";
-  $("header-wa-btn").href = waHref;
+  setHref("header-phone-btn", telHref);
+  setText("header-phone-text", b.phoneDisplay || "");
+  setHref("header-wa-btn", waHref);
 
-  $("hero-badge").textContent = h.badge || b.slogan || "";
-  $("hero-headline").textContent = h.headline || "";
-  $("hero-description").textContent = h.description || "";
-  $("hero-promise-text").textContent = b.promise || "";
-  $("hero-wa-cta").textContent = h.primaryCta || "להצעת מחיר בוואטסאפ";
-  $("hero-wa-cta").href = waHref;
-  $("hero-secondary-cta").textContent = h.secondaryCta || "צפייה בעבודות";
-  $("hero-phone-link").href = telHref;
-  if ($("hero-phone-prompt")) $("hero-phone-prompt").textContent = h.phonePrompt || "מעדיפים לדבר ישירות? חייגו לאבי:";
-  $("hero-phone-num").textContent = b.phoneDisplay || "";
+  setText("hero-badge", h.badge || b.slogan || "");
+  setText("hero-headline", h.headline || "");
+  setText("hero-description", h.description || "");
+  setText("hero-promise-text", b.promise || "");
+  setText("hero-wa-cta", h.primaryCta || "להצעת מחיר בוואטסאפ");
+  setHref("hero-wa-cta", waHref);
+  setText("hero-secondary-cta", h.secondaryCta || "צפייה בעבודות");
+  setHref("hero-phone-link", telHref);
+  setText("hero-phone-prompt", h.phonePrompt || "מעדיפים לדבר ישירות? חייגו לאבי:");
+  setText("hero-phone-num", b.phoneDisplay || "");
 
   const heroImg = $("hero-featured-img");
-  heroImg.src = h.featuredImage || "./work-deck.jpg";
-  heroImg.alt = h.featuredCaption || `${b.brandFirst} ${b.brandLast}`;
-  $("hero-featured-caption").textContent = h.featuredCaption || "";
+  if (heroImg) {
+    heroImg.onerror = () => { heroImg.onerror = null; heroImg.src = "./icon.svg"; };
+    heroImg.src = h.featuredImage || "./work-deck.jpg";
+    heroImg.alt = h.featuredCaption || `${b.brandFirst} ${b.brandLast}`;
+  }
+  setText("hero-featured-caption", h.featuredCaption || "");
 
-  $("why-slogan").textContent = b.slogan || "";
-  $("contact-phone-link").href = telHref;
-  $("contact-phone-link").textContent = b.phoneDisplay || "";
-  $("contact-wa-link").href = waHref;
-  $("contact-email-link").href = `mailto:${b.email || ""}`;
-  $("contact-email-link").textContent = b.email || "";
-  $("contact-area").textContent = b.serviceArea || "";
-  $("contact-hours").textContent = b.workingHours || "";
+  setText("why-slogan", b.slogan || "");
+  setHref("contact-phone-link", telHref);
+  setText("contact-phone-link", b.phoneDisplay || "");
+  setHref("contact-wa-link", waHref);
+  setHref("contact-email-link", `mailto:${b.email || ""}`);
+  setText("contact-email-link", b.email || "");
+  setText("contact-area", b.serviceArea || "");
+  setText("contact-hours", b.workingHours || "");
 
-  $("floating-wa").href = waHref;
-  $("mobile-call-btn").href = telHref;
-  $("mobile-wa-btn").href = waHref;
+  setHref("floating-wa", waHref);
+  setHref("mobile-call-btn", telHref);
+  setHref("mobile-wa-btn", waHref);
 
-  $("footer-brand").textContent = `${b.brandFirst} ${b.brandLast} – ${b.subtitle}`;
-  $("footer-year").textContent = `© ${new Date().getFullYear()} ${b.footerText || "כל הזכויות שמורות"}`;
+  setText("footer-brand", `${b.brandFirst} ${b.brandLast} – ${b.subtitle}`);
+  setText("footer-year", `© ${new Date().getFullYear()} ${b.footerText || "כל הזכויות שמורות"}`);
 
   const socialEl = $("social-links");
   socialEl.innerHTML = "";
