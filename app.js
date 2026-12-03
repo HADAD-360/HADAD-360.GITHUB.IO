@@ -74,7 +74,9 @@ const state = {
   heroSlides: [],
   heroSlideIndex: 0,
   heroTimer: null,
-  heroPaused: false
+  heroPaused: false,
+  liveEditMode: false,
+  liveEditSession: null
 };
 
 let app = null;
@@ -385,6 +387,7 @@ function renderAllPublicSections() {
   renderTestimonials();
   renderFaqs();
   refreshHeroSlideshow();
+  if (state.liveEditMode) mountLiveEditPencils();
 }
 
 function renderBusinessAndHero() {
@@ -397,7 +400,8 @@ function renderBusinessAndHero() {
   const waHref = buildWhatsAppUrl(b.whatsappNumber, defaultWaMsg);
   const telHref = `tel:${(b.phoneClean || b.phoneDisplay || "").replace(/\D/g, "")}`;
 
-  document.title = b.siteTitle || "HADAD-360";
+  document.title = b.siteTitle || "אבי חדד – שיפוצים | HADAD-360";
+  setText("brand-kicker", b.brandKicker || "HADAD-360");
   setText("brand-first", b.brandFirst || "");
   setText("brand-last", b.brandLast || "");
   setText("brand-subtitle", b.subtitle || "");
@@ -510,7 +514,7 @@ function renderProjects(category = "הכל") {
   gridEl.innerHTML = state.filteredProjects.map((p, idx) => {
     const imgs = getProjectImages(p);
     return `
-      <article class="project-card">
+      <article class="project-card" data-project-id="${escapeHtml(p.id)}">
         <div class="project-thumb" data-open-lightbox="${idx}" tabindex="0" role="button" aria-label="הגדל תמונה: ${escapeHtml(p.title)}">
           <img src="${escapeHtml(imgs[0])}" alt="${escapeHtml(p.title)}" loading="lazy" onerror="this.src='./icon.svg'">
           ${p.category ? `<span class="project-cat-badge">${escapeHtml(p.category)}</span>` : ""}
@@ -536,6 +540,7 @@ function renderProjects(category = "הכל") {
       if (e.key === "Enter" || e.key === " ") open(e);
     });
   });
+  if (state.liveEditMode) mountLiveEditPencils();
 }
 
 // =========================================================================
@@ -548,6 +553,7 @@ function buildHeroSlidesPool() {
     getProjectImages(p).forEach((img) => {
       if (img && img !== "./icon.svg") {
         pool.push({
+          projectId: p.id,
           image: img,
           title: p.title || "עבודה מהשטח",
           category: p.category || "שיפוצים",
@@ -630,7 +636,7 @@ function restartHeroAutoplay() {
   const sec = Math.min(20, Math.max(2, Number(state.config.hero?.slideInterval || 4.5)));
   if (state.heroSlides.length <= 1) return;
   state.heroTimer = setInterval(() => {
-    if (state.heroPaused) return;
+    if (state.heroPaused || state.liveEditMode) return;
     if ($("lightbox")?.classList.contains("open") || $("admin-studio-modal")?.classList.contains("open")) return;
     renderHeroSlide(state.heroSlideIndex + 1, true);
   }, sec * 1000);
@@ -918,11 +924,14 @@ async function runFreeAI(userPrompt, { imageSrc = null, expectJson = false } = {
   const cfg = getAiConfig();
   const b = state.config.business || DEFAULT_SITE_CONFIG.business;
   const systemPrompt = [
-    `אתה קופירייטר ישראלי מומחה לעסק השיפוצים "${b.brandFirst} ${b.brandLast} – ${b.subtitle}" (${b.siteTitle || "HADAD-360"}).`,
-    `תחומי העיסוק: עבודות גבס, צבע ושפכטל, אינסטלציה, השבחת מבנים, אחזקת מבנים ועבודות חוץ (דקים, גדרות, ריצוף).`,
-    `כתוב בעברית טבעית, אמינה, ברורה ומושכת לקוחות, בלי הגזמות מלאכותיות ובלי להמציא מספרים/עובדות שלא סופקו.`,
-    expectJson ? "החזר אובייקט JSON תקין בלבד ללא טקסט מסביב וללא סימני markdown." : "החזר אך ורק את הטקסט הסופי המוכן להדבקה באתר, ללא הקדמות וללא מרכאות מיותרות."
-  ].join(" ");
+    `אתה כותב תוכן ישראלי מנוסה שעוזר לבעל המקצוע "${b.brandFirst} ${b.brandLast}" (${b.brandKicker || "HADAD-360"} – ${b.subtitle}).`,
+    `תחומי העיסוק: עבודות גבס, צבע ושפכטל, אינסטלציה, השבחת מבנים, אחזקת מבנים ועבודות חוץ (דקים, גדרות וריצוף).`,
+    `כללי ברזל לסגנון הכתיבה:`,
+    `1. כתוב בעברית טבעית, חמה ויומיומית — בדיוק כמו שאדם אמיתי, אמין ומקצועי מדבר ללקוחות בגובה העיניים. הימנע לחלוטין מניסוחים רובוטיים, שפה מליצית או קלישאות פרסומיות מוגזמות (כמו "חוויה בלתי נשכחת", "מהפכני", "הטוב ביותר בארץ").`,
+    `2. המטרה היא למשוך לקוחות ולתת להם תחושת ביטחון, מקצועיות, ניקיון, שקיפות ואמינות — כך שירצו להרים טלפון או לשלוח הודעה.`,
+    `3. אמינות מוחלטת בלי לשקר: אסור להמציא פרטים, שנות ניסיון, מיקומים, חומרים, מחירים או עובדות שלא נמסרו לך ולא נראים בתמונה. הסתמך אך ורק על המידע האמיתי שניתן.`,
+    expectJson ? "החזר אובייקט JSON תקין בלבד ללא טקסט מסביב וללא סימני markdown." : "החזר אך ורק את הטקסט הסופי המוכן לאתר, ללא הקדמות, ללא הסברים וללא מרכאות מיותרות."
+  ].join("\n");
 
   const imageData = imageSrc && cfg.gemini ? await resolveImageToInlineData(imageSrc) : null;
 
@@ -1051,9 +1060,447 @@ function updateAdminUiState() {
   const bar = $("admin-bar");
   if (bar) bar.hidden = !state.isAdmin;
   document.body.classList.toggle("admin-logged-in", state.isAdmin);
+  if (!state.isAdmin && state.liveEditMode) setLiveEditMode(false);
   if (state.isAdmin && state.user && $("admin-user-label")) {
     $("admin-user-label").textContent = `מנהל מחובר: ${state.user.displayName || state.user.email}`;
   }
+}
+
+// =========================================================================
+// מצב עריכה חי בדף — כפתור עיפרון ליד כל טקסט ותמונה עם תצוגה בזמן אמת
+// =========================================================================
+function setLiveEditMode(enabled) {
+  state.liveEditMode = Boolean(enabled && state.isAdmin);
+  document.body.classList.toggle("live-edit-mode", state.liveEditMode);
+  const btn = $("toggle-live-edit-btn");
+  if (btn) {
+    btn.classList.toggle("is-active", state.liveEditMode);
+    btn.textContent = state.liveEditMode ? "✅ יציאה ממצב עריכה חי" : "🪄 מצב עריכה חי בדף";
+  }
+  if (state.liveEditMode) {
+    mountLiveEditPencils();
+    showToast("✏️ מצב עריכה חי הופעל — לחץ על כל עיפרון באתר כדי לערוך בזמן אמת", "success");
+  } else {
+    closeLiveEditDrawer(true);
+    document.querySelectorAll(".live-edit-pencil").forEach((el) => el.remove());
+    document.querySelectorAll("[data-live-editable]").forEach((el) => {
+      el.removeAttribute("data-live-editable");
+      el.classList.remove("live-editing-active");
+    });
+    restartHeroAutoplay();
+  }
+}
+
+function attachLivePencil(el, label, onClick) {
+  if (!el) return;
+  el.setAttribute("data-live-editable", "1");
+  el.querySelector(":scope > .live-edit-pencil")?.remove();
+  const pen = document.createElement("span");
+  pen.className = "live-edit-pencil";
+  pen.setAttribute("role", "button");
+  pen.setAttribute("tabindex", "0");
+  pen.title = `ערוך: ${label}`;
+  pen.setAttribute("aria-label", `ערוך ${label}`);
+  pen.textContent = "✏️";
+  const trigger = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onClick(el);
+  };
+  pen.addEventListener("click", trigger);
+  pen.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") trigger(e); });
+  el.appendChild(pen);
+}
+
+function ensureConfigReady() {
+  state.config.business = { ...DEFAULT_SITE_CONFIG.business, ...(state.config.business || {}) };
+  state.config.hero = { ...DEFAULT_SITE_CONFIG.hero, ...(state.config.hero || {}) };
+  state.config.sections = { ...DEFAULT_SECTIONS, ...(state.config.sections || {}) };
+}
+
+function mountLiveEditPencils() {
+  if (!state.liveEditMode || !state.isAdmin) return;
+  ensureConfigReady();
+
+  // 1. לוגו וכותרת האתר
+  attachLivePencil(document.querySelector(".brand-logo"), "לוגו ושם האתר", (el) => openLiveEditDrawer({
+    el, title: "עריכת לוגו ושם האתר", type: "config",
+    fields: [
+      { label: "שם עליון (HADAD-360)", dir: "ltr", get: () => state.config.business.brandKicker || "HADAD-360", set: (v) => state.config.business.brandKicker = v },
+      { label: "שם פרטי", get: () => state.config.business.brandFirst, set: (v) => state.config.business.brandFirst = v },
+      { label: "שם משפחה (זהב)", get: () => state.config.business.brandLast, set: (v) => state.config.business.brandLast = v },
+      { label: "תת-כותרת", get: () => state.config.business.subtitle, set: (v) => state.config.business.subtitle = v }
+    ]
+  }));
+
+  // 2. אזור פתיחה עליון (Hero)
+  attachLivePencil($("hero-badge"), "תגית עליונה", (el) => openLiveEditDrawer({
+    el, title: "עריכת תגית עליונה", type: "config",
+    fields: [{ label: "טקסט התגית", get: () => state.config.hero.badge, set: (v) => state.config.hero.badge = v }]
+  }));
+  attachLivePencil($("hero-headline"), "כותרת ראשית", (el) => openLiveEditDrawer({
+    el, title: "עריכת כותרת ראשית", type: "config",
+    fields: [{ label: "כותרת ראשית", type: "textarea", rows: 2, get: () => state.config.hero.headline, set: (v) => state.config.hero.headline = v }],
+    aiPrompt: () => `כתוב כותרת פתיחה טבעית, חדה ואמינה (עד 10 מילים) לראש האתר של אבי חדד שיפוצים שמושכת לקוחות בלי הגזמות. טיוטה נוכחית: "${state.config.hero.headline}"`,
+    aiTargetIdx: 0
+  }));
+  attachLivePencil($("hero-description"), "תיאור פתיחה", (el) => openLiveEditDrawer({
+    el, title: "עריכת תיאור פתיחה", type: "config",
+    fields: [{ label: "תיאור", type: "textarea", rows: 3, get: () => state.config.hero.description, set: (v) => state.config.hero.description = v }],
+    aiPrompt: () => `כתוב תיאור פתיחה טבעי ואמין בעברית (2 משפטים קצרים) לאתר של אבי חדד שיפוצים שמושך לקוחות בלי לשקר או להגזים. טיוטה נוכחית: "${state.config.hero.description}"`,
+    aiTargetIdx: 0
+  }));
+  attachLivePencil(document.querySelector(".hero-promise"), "שורת הבטחה", (el) => openLiveEditDrawer({
+    el, title: "עריכת שורת הבטחה", type: "config",
+    fields: [{ label: "שורת הבטחה", get: () => state.config.business.promise, set: (v) => state.config.business.promise = v }]
+  }));
+  attachLivePencil($("hero-wa-cta"), "כפתור וואטסאפ ראשי", (el) => openLiveEditDrawer({
+    el, title: "עריכת כפתור ראשי", type: "config",
+    fields: [
+      { label: "טקסט הכפתור", get: () => state.config.hero.primaryCta, set: (v) => state.config.hero.primaryCta = v },
+      { label: "הודעת וואטסאפ מוכנה ללקוח", get: () => state.config.business.whatsappDefaultMsg || "", set: (v) => state.config.business.whatsappDefaultMsg = v }
+    ]
+  }));
+  attachLivePencil($("hero-secondary-cta"), "כפתור משני", (el) => openLiveEditDrawer({
+    el, title: "עריכת כפתור משני", type: "config",
+    fields: [{ label: "טקסט הכפתור", get: () => state.config.hero.secondaryCta, set: (v) => state.config.hero.secondaryCta = v }]
+  }));
+  attachLivePencil($("hero-phone-link"), "שורת חיוג", (el) => openLiveEditDrawer({
+    el, title: "עריכת שורת חיוג וטלפון", type: "config",
+    fields: [
+      { label: "טקסט לפני המספר", get: () => state.config.hero.phonePrompt || "מעדיפים לדבר ישירות? חייגו לאבי:", set: (v) => state.config.hero.phonePrompt = v },
+      { label: "טלפון לתצוגה", dir: "ltr", get: () => state.config.business.phoneDisplay, set: (v) => { state.config.business.phoneDisplay = v; state.config.business.phoneClean = v.replace(/\D/g, ""); } }
+    ]
+  }));
+
+  // 3. תמונת המצגת הראשית (עורך את העבודה שמוצגת כרגע על המסך!)
+  attachLivePencil($("hero-showcase"), "תמונה ופרטי עבודה במצגת", (el) => {
+    const slide = state.heroSlides[state.heroSlideIndex];
+    const proj = slide?.projectId ? state.projects.find((p) => String(p.id) === String(slide.projectId)) : null;
+    if (proj) {
+      openProjectLiveEdit(el, proj);
+    } else {
+      openLiveEditDrawer({
+        el, title: "עריכת תמונה ראשית", type: "config",
+        fields: [
+          { label: "תמונה", type: "image", get: () => state.config.hero.featuredImage, set: (v) => state.config.hero.featuredImage = v },
+          { label: "כיתוב על התמונה", get: () => state.config.hero.featuredCaption, set: (v) => state.config.hero.featuredCaption = v },
+          { label: "מהירות החלפה (בשניות)", dir: "ltr", get: () => state.config.hero.slideInterval ?? 4.5, set: (v) => state.config.hero.slideInterval = Number(v) || 4.5 }
+        ]
+      });
+    }
+  });
+
+  // 4. קוביות אמון (Stats)
+  document.querySelectorAll("#stats-grid .stat-item").forEach((card, i) => {
+    if (!state.config.stats?.[i]) return;
+    attachLivePencil(card, `נתון #${i + 1}`, (el) => openLiveEditDrawer({
+      el, title: `עריכת נתון #${i + 1}`, type: "config",
+      fields: [
+        { label: "ערך מובלט", get: () => state.config.stats[i].value, set: (v) => state.config.stats[i].value = v },
+        { label: "תיאור מתחת", get: () => state.config.stats[i].label, set: (v) => state.config.stats[i].label = v }
+      ]
+    }));
+  });
+
+  // 5. כותרות כל הסקציות
+  const secDefs = [
+    ["#services .section-header", "servicesEyebrow", "servicesTitle", "servicesDesc", "כותרת שירותים"],
+    ["#projects .section-header", "projectsEyebrow", "projectsTitle", "projectsDesc", "כותרת עבודות"],
+    ["#process .section-header", "processEyebrow", "processTitle", "processDesc", "כותרת תהליך עבודה"],
+    ["#testimonials .section-header", "testimonialsEyebrow", "testimonialsTitle", "testimonialsDesc", "כותרת המלצות"],
+    ["#faq .section-header", "faqEyebrow", "faqTitle", "faqDesc", "כותרת שאלות נפוצות"],
+    ["#contact .section-header", "contactEyebrow", "contactTitle", "contactDesc", "כותרת יצירת קשר"]
+  ];
+  secDefs.forEach(([sel, eyK, tiK, deK, lbl]) => {
+    attachLivePencil(document.querySelector(sel), lbl, (el) => openLiveEditDrawer({
+      el, title: `עריכת ${lbl}`, type: "config",
+      fields: [
+        { label: "תגית עליונה", get: () => state.config.sections[eyK], set: (v) => state.config.sections[eyK] = v },
+        { label: "כותרת", get: () => state.config.sections[tiK], set: (v) => state.config.sections[tiK] = v },
+        { label: "תיאור", type: "textarea", rows: 2, get: () => state.config.sections[deK], set: (v) => state.config.sections[deK] = v }
+      ]
+    }));
+  });
+  const whyHdr = $("why-slogan")?.closest(".section-header");
+  attachLivePencil(whyHdr, "כותרת יתרונות", (el) => openLiveEditDrawer({
+    el, title: "עריכת כותרת יתרונות", type: "config",
+    fields: [
+      { label: "תגית עליונה", get: () => state.config.sections.whyEyebrow, set: (v) => state.config.sections.whyEyebrow = v },
+      { label: "כותרת", get: () => state.config.sections.whyTitle, set: (v) => state.config.sections.whyTitle = v },
+      { label: "סלוגן / תת-כותרת", get: () => state.config.sections.whyDesc || state.config.business.slogan, set: (v) => { state.config.sections.whyDesc = v; state.config.business.slogan = v; } }
+    ]
+  }));
+
+  // 6. כרטיסי שירותים
+  document.querySelectorAll("#services-grid .service-card").forEach((card, i) => {
+    if (!state.config.services?.[i]) return;
+    attachLivePencil(card, `שירות: ${state.config.services[i].title}`, (el) => openLiveEditDrawer({
+      el, title: `עריכת שירות #${i + 1}`, type: "config",
+      fields: [
+        { label: "שם השירות", get: () => state.config.services[i].title, set: (v) => state.config.services[i].title = v },
+        { label: "תיאור השירות", type: "textarea", rows: 3, get: () => state.config.services[i].description, set: (v) => state.config.services[i].description = v }
+      ],
+      aiPrompt: () => `כתוב תיאור טבעי ואמין (1-2 משפטים קצרים) לשירות "${state.config.services[i].title}" שמושך לקוחות לפנות, בלי קלישאות ובלי להמציא פרטים. טיוטה נוכחית: "${state.config.services[i].description || ""}"`,
+      aiTargetIdx: 1
+    }));
+  });
+
+  // 7. כרטיסי עבודות ותמונות בגלריה
+  document.querySelectorAll("#projects-grid .project-card").forEach((card) => {
+    const pid = card.dataset.projectId;
+    const proj = state.projects.find((p) => String(p.id) === String(pid));
+    if (!proj) return;
+    attachLivePencil(card, `עבודה: ${proj.title}`, (el) => openProjectLiveEdit(el, proj));
+  });
+
+  // 8. שלבי עבודה (Process)
+  document.querySelectorAll("#process-grid .process-card").forEach((card, i) => {
+    if (!state.config.process?.[i]) return;
+    attachLivePencil(card, `שלב #${i + 1}`, (el) => openLiveEditDrawer({
+      el, title: `עריכת שלב #${i + 1}`, type: "config",
+      fields: [
+        { label: "מספר שלב", dir: "ltr", get: () => state.config.process[i].step, set: (v) => state.config.process[i].step = v },
+        { label: "כותרת השלב", get: () => state.config.process[i].title, set: (v) => state.config.process[i].title = v },
+        { label: "תיאור", type: "textarea", rows: 2, get: () => state.config.process[i].description, set: (v) => state.config.process[i].description = v }
+      ]
+    }));
+  });
+
+  // 9. יתרונות (Why Us)
+  document.querySelectorAll("#why-grid .why-card").forEach((card, i) => {
+    if (!state.config.whyUs?.[i]) return;
+    attachLivePencil(card, `יתרון #${i + 1}`, (el) => openLiveEditDrawer({
+      el, title: `עריכת יתרון #${i + 1}`, type: "config",
+      fields: [
+        { label: "כותרת", get: () => state.config.whyUs[i].title, set: (v) => state.config.whyUs[i].title = v },
+        { label: "תיאור", type: "textarea", rows: 2, get: () => state.config.whyUs[i].description, set: (v) => state.config.whyUs[i].description = v }
+      ],
+      aiPrompt: () => `נסח בצורה טבעית, חמה ומשכנעת (משפט-שניים) את היתרון "${state.config.whyUs[i].title}" עבור לקוחות של אבי חדד שיפוצים, בלי הגזמות. טיוטה: "${state.config.whyUs[i].description || ""}"`,
+      aiTargetIdx: 1
+    }));
+  });
+
+  // 10. המלצות לקוחות
+  document.querySelectorAll("#testimonials-grid .testimonial-card").forEach((card, i) => {
+    if (!state.config.testimonials?.[i]) return;
+    attachLivePencil(card, `המלצה #${i + 1}`, (el) => openLiveEditDrawer({
+      el, title: `עריכת המלצה #${i + 1}`, type: "config",
+      fields: [
+        { label: "שם הלקוח", get: () => state.config.testimonials[i].name, set: (v) => state.config.testimonials[i].name = v },
+        { label: "יישוב", get: () => state.config.testimonials[i].location, set: (v) => state.config.testimonials[i].location = v },
+        { label: "סוג העבודה", get: () => state.config.testimonials[i].project, set: (v) => state.config.testimonials[i].project = v },
+        { label: "תוכן ההמלצה", type: "textarea", rows: 3, get: () => state.config.testimonials[i].quote, set: (v) => state.config.testimonials[i].quote = v }
+      ],
+      aiPrompt: () => `כתוב מחדש את המלצת הלקוח הזו בעברית טבעית וזורמת של דיבור אמיתי (2-3 משפטים, בלי מילים מלאכותיות ובלי להמציא עובדות שלא נאמרו). עבודה: "${state.config.testimonials[i].project || ""}", יישוב: "${state.config.testimonials[i].location || ""}", מידע מהלקוח: "${state.config.testimonials[i].quote || ""}"`,
+      aiTargetIdx: 3
+    }));
+  });
+
+  // 11. שאלות נפוצות
+  document.querySelectorAll("#faq-list .faq-item").forEach((card, i) => {
+    if (!state.config.faqs?.[i]) return;
+    attachLivePencil(card, `שאלה #${i + 1}`, (el) => openLiveEditDrawer({
+      el, title: `עריכת שאלה נפוצה #${i + 1}`, type: "config",
+      fields: [
+        { label: "השאלה", get: () => state.config.faqs[i].question, set: (v) => state.config.faqs[i].question = v },
+        { label: "התשובה", type: "textarea", rows: 3, get: () => state.config.faqs[i].answer, set: (v) => state.config.faqs[i].answer = v }
+      ],
+      aiPrompt: () => `כתוב תשובה טבעית, ברורה ומרגיעה (2-3 משפטים) שגורמת ללקוח להרגיש בידיים טובות בלי לשקר, לשאלה: "${state.config.faqs[i].question}". טיוטה: "${state.config.faqs[i].answer || ""}"`,
+      aiTargetIdx: 1
+    }));
+  });
+
+  // 12. כרטיס פרטי קשר + כרטיס טופס + שורה תחתונה
+  attachLivePencil(document.querySelector(".contact-info-card"), "פרטי התקשרות", (el) => openLiveEditDrawer({
+    el, title: "עריכת פרטי התקשרות", type: "config",
+    fields: [
+      { label: "כותרת הכרטיס", get: () => state.config.sections.contactCardTitle, set: (v) => state.config.sections.contactCardTitle = v },
+      { label: "תת-כותרת", get: () => state.config.sections.contactCardDesc, set: (v) => state.config.sections.contactCardDesc = v },
+      { label: "טלפון", dir: "ltr", get: () => state.config.business.phoneDisplay, set: (v) => { state.config.business.phoneDisplay = v; state.config.business.phoneClean = v.replace(/\D/g, ""); } },
+      { label: "דוא\"ל", dir: "ltr", get: () => state.config.business.email, set: (v) => state.config.business.email = v.trim() },
+      { label: "אזור שירות", get: () => state.config.business.serviceArea, set: (v) => state.config.business.serviceArea = v },
+      { label: "שעות פעילות", get: () => state.config.business.workingHours, set: (v) => state.config.business.workingHours = v }
+    ]
+  }));
+
+  attachLivePencil(document.querySelector(".contact-form-card"), "טופס הצעת מחיר", (el) => openLiveEditDrawer({
+    el, title: "עריכת כותרות טופס", type: "config",
+    fields: [
+      { label: "כותרת הטופס", get: () => state.config.sections.formCardTitle, set: (v) => state.config.sections.formCardTitle = v },
+      { label: "תיאור הטופס", get: () => state.config.sections.formCardDesc, set: (v) => state.config.sections.formCardDesc = v },
+      { label: "טקסט כפתור וואטסאפ", get: () => state.config.sections.formWaBtnText, set: (v) => state.config.sections.formWaBtnText = v },
+      { label: "טקסט כפתור שליחה", get: () => state.config.sections.formSubmitBtnText, set: (v) => state.config.sections.formSubmitBtnText = v }
+    ]
+  }));
+
+  attachLivePencil(document.querySelector(".site-footer .footer-inner"), "שורה תחתונה", (el) => openLiveEditDrawer({
+    el, title: "עריכת שורה תחתונה ושיתוף", type: "config",
+    fields: [
+      { label: "טקסט זכויות יוצרים", get: () => state.config.business.footerText || "כל הזכויות שמורות", set: (v) => state.config.business.footerText = v },
+      { label: "כותרת שיתוף האתר", get: () => state.config.business.shareTitle || "", set: (v) => state.config.business.shareTitle = v },
+      { label: "טקסט שיתוף האתר", get: () => state.config.business.shareText || "", set: (v) => state.config.business.shareText = v }
+    ]
+  }));
+}
+
+function openProjectLiveEdit(el, proj) {
+  openLiveEditDrawer({
+    el,
+    title: `עריכת עבודה: ${proj.title || "ללא כותרת"}`,
+    type: "project",
+    project: proj,
+    fields: [
+      {
+        label: "תמונת העבודה (החלפה חיה)", type: "image",
+        get: () => getProjectImages(proj)[0],
+        set: (v) => {
+          proj.image = v;
+          const rest = (proj.images || []).slice(1);
+          proj.images = [v, ...rest];
+          proj._dirty = true;
+        }
+      },
+      { label: "כותרת העבודה", get: () => proj.title, set: (v) => { proj.title = v; proj._dirty = true; } },
+      { label: "קטגוריה", get: () => proj.category, set: (v) => { proj.category = v; proj._dirty = true; } },
+      { label: "עיר / יישוב", get: () => proj.location, set: (v) => { proj.location = v; proj._dirty = true; } },
+      { label: "תיאור העבודה", type: "textarea", rows: 3, get: () => proj.description, set: (v) => { proj.description = v; proj._dirty = true; } }
+    ],
+    aiCustom: async (inputs) => {
+      const prompt = `כתוב כותרת קצרה, קטגוריה מתאימה ותיאור טבעי ומושך (1-2 משפטים בעברית מדוברת ואמינה, בלי לשקר ובלי קלישאות) לעבודת השיפוץ/בנייה שבתמונה. מידע נוכחי: כותרת="${proj.title || ""}", קטגוריה="${proj.category || ""}", מיקום="${proj.location || ""}", פרטים="${proj.description || ""}". החזר JSON בלבד: {"title":"...","category":"...","description":"..."}`;
+      const { text, engine } = await runFreeAI(prompt, { imageSrc: getProjectImages(proj)[0], expectJson: true });
+      const parsed = extractJsonObject(text);
+      if (parsed.title) { proj.title = parsed.title; if (inputs[1]) inputs[1].value = parsed.title; }
+      if (parsed.category) { proj.category = parsed.category; if (inputs[2]) inputs[2].value = parsed.category; }
+      if (parsed.description) { proj.description = parsed.description; if (inputs[4]) inputs[4].value = parsed.description; }
+      proj._dirty = true;
+      renderAllPublicSections();
+      showToast(`✨ התיאור עודכן בתצוגה החיה (${engine}) — לחץ 'שמור ופרסם'`, "success");
+    }
+  });
+}
+
+function openLiveEditDrawer(spec) {
+  if (state.liveEditSession) closeLiveEditDrawer(true);
+  document.querySelectorAll(".live-editing-active").forEach((x) => x.classList.remove("live-editing-active"));
+  spec.el?.classList.add("live-editing-active");
+  spec.el?.scrollIntoView({ behavior: "smooth", block: "center" });
+
+  state.liveEditSession = {
+    spec,
+    snapshotConfig: structuredClone(state.config),
+    snapshotProjects: structuredClone(state.projects)
+  };
+
+  $("live-edit-title").textContent = `✏️ ${spec.title}`;
+  const host = $("live-edit-fields");
+  host.innerHTML = "";
+  const inputRefs = [];
+
+  spec.fields.forEach((f, idx) => {
+    const group = document.createElement("div");
+    group.className = "form-group";
+    if (f.type === "image") {
+      group.innerHTML = `
+        <label>${escapeHtml(f.label)}</label>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+          <img class="editor-thumb" style="width:96px;height:72px;" src="${escapeHtml(f.get() || "./icon.svg")}" alt="" onerror="this.src='./icon.svg'">
+          <label class="btn btn-outline btn-xs">
+            📸 בחר תמונה חדשה מהמכשיר
+            <input type="file" accept="image/*" hidden>
+          </label>
+        </div>`;
+      const thumb = group.querySelector("img");
+      const fileInp = group.querySelector('input[type="file"]');
+      fileInp.onchange = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const compressed = await compressImageForFirestore(file, 1100, 480000);
+          f.set(compressed);
+          thumb.src = compressed;
+          renderAllPublicSections();
+          showToast("👁️ התמונה עודכנה בתצוגה החיה — לחץ 'שמור ופרסם לענן'", "success");
+        } catch {
+          showToast("❌ שגיאה בעיבוד התמונה", "error");
+        }
+      };
+      inputRefs[idx] = fileInp;
+    } else {
+      const tag = f.type === "textarea" ? `<textarea rows="${f.rows || 2}"></textarea>` : `<input type="text">`;
+      group.innerHTML = `<label>${escapeHtml(f.label)}</label>${tag}`;
+      const inp = group.querySelector("input, textarea");
+      if (f.dir) inp.dir = f.dir;
+      inp.value = f.get() ?? "";
+      inp.oninput = () => {
+        f.set(inp.value);
+        renderAllPublicSections();
+      };
+      inputRefs[idx] = inp;
+    }
+    host.appendChild(group);
+  });
+
+  const aiBtn = $("live-edit-ai-btn");
+  const hasAi = Boolean(spec.aiCustom || spec.aiPrompt);
+  aiBtn.hidden = !hasAi;
+  aiBtn.onclick = hasAi ? async () => {
+    aiBtn.disabled = true;
+    aiBtn.textContent = "✨ מנסח...";
+    try {
+      if (spec.aiCustom) {
+        await spec.aiCustom(inputRefs);
+      } else {
+        const { text, engine } = await runFreeAI(spec.aiPrompt());
+        const clean = text.replace(/^["״]|["״]$/g, "");
+        const target = spec.fields[spec.aiTargetIdx ?? 0];
+        target.set(clean);
+        if (inputRefs[spec.aiTargetIdx ?? 0]) inputRefs[spec.aiTargetIdx ?? 0].value = clean;
+        renderAllPublicSections();
+        showToast(`✨ נוצר ניסוח חדש (${engine}) — לחץ 'שמור ופרסם'`, "success");
+      }
+    } catch (err) {
+      showToast(`❌ ${err.message}`, "error");
+    } finally {
+      aiBtn.disabled = false;
+      aiBtn.textContent = "✨ נסח עם AI";
+    }
+  } : null;
+
+  $("live-edit-save-btn").onclick = async () => {
+    const saveBtn = $("live-edit-save-btn");
+    saveBtn.disabled = true;
+    saveBtn.textContent = "שומר...";
+    try {
+      if (spec.type === "project" && spec.project) {
+        const idx = state.projects.findIndex((p) => String(p.id) === String(spec.project.id));
+        await persistSingleProject(spec.project, idx >= 0 ? idx + 1 : 1);
+      } else {
+        await setDoc(doc(db, "siteConfig", "main"), state.config);
+      }
+      state.liveEditSession = null;
+      closeLiveEditDrawer(false);
+      showToast("✅ השינוי נשמר ופורסם באתר!", "success");
+    } catch (err) {
+      showToast(`❌ השמירה נכשלה: ${err.message}`, "error");
+    } finally {
+      saveBtn.disabled = false;
+      saveBtn.textContent = "💾 שמור ופרסם לענן";
+    }
+  };
+
+  $("live-edit-drawer").hidden = false;
+}
+
+function closeLiveEditDrawer(revert = false) {
+  if (revert && state.liveEditSession) {
+    state.config = state.liveEditSession.snapshotConfig;
+    state.projects = state.liveEditSession.snapshotProjects;
+    renderAllPublicSections();
+  }
+  state.liveEditSession = null;
+  document.querySelectorAll(".live-editing-active").forEach((x) => x.classList.remove("live-editing-active"));
+  if ($("live-edit-drawer")) $("live-edit-drawer").hidden = true;
 }
 
 async function handleGoogleAdminLogin() {
@@ -1110,6 +1557,7 @@ function populateBusinessForm() {
   const b = state.draftConfig.business;
   const h = state.draftConfig.hero;
 
+  bindDraftInput("ed-brandKicker", () => b.brandKicker || "HADAD-360", (v) => b.brandKicker = v);
   bindDraftInput("ed-brandFirst", () => b.brandFirst, (v) => b.brandFirst = v);
   bindDraftInput("ed-brandLast", () => b.brandLast, (v) => b.brandLast = v);
   bindDraftInput("ed-subtitle", () => b.subtitle, (v) => b.subtitle = v);
@@ -1314,7 +1762,7 @@ function renderAdminProjectsEditor() {
       btn.textContent = "✨ מנסח...";
       try {
         const hint = `כותרת נוכחית: "${proj.title || ""}", קטגוריה: "${proj.category || ""}", מיקום: "${proj.location || ""}", תיאור/רמז קיים: "${proj.description || ""}".`;
-        const prompt = `צור כותרת מרשימה, קטגוריה מתאימה ותיאור מקצועי קצר (2 משפטים) לעבודת שיפוץ/בנייה עבור גלריית האתר. אם מצורפת תמונה — תאר במדויק את מה שרואים בה בלי להמציא פרטים שלא נראים. ${hint}\nהחזר JSON בלבד במבנה: {"title":"...","category":"...","description":"..."}`;
+        const prompt = `צור כותרת טבעית ומזמינה, קטגוריה מתאימה ותיאור אנושי קצר (1-2 משפטים בעברית מדוברת ואמינה שמושכים לקוח לפנות, בלי קלישאות ובלי להמציא פרטים) לעבודת שיפוץ/בנייה. אם מצורפת תמונה — תאר בדיוק את מה שרואים בה בלבד. ${hint}\nהחזר JSON בלבד במבנה: {"title":"...","category":"...","description":"..."}`;
         const { text, engine } = await runFreeAI(prompt, { imageSrc: imgs[0] || null, expectJson: true });
         const parsed = extractJsonObject(text);
         if (parsed.title) proj.title = parsed.title;
@@ -1545,7 +1993,7 @@ function renderAdminTrustEditor() {
         btn.disabled = true; btn.textContent = "✨ מנסח...";
         try {
           const { text, engine } = await runFreeAI(
-            `נסח המלצת לקוח טבעית ואמינה בעברית (2-3 משפטים קצרים, בגוף ראשון, בלי קלישאות מוגזמות) על אבי חדד שיפוצים. סוג העבודה: "${t.project || "שיפוץ"}", יישוב: "${t.location || ""}", הערות/ציטוט גולמי: "${t.quote || ""}".`
+            `כתוב המלצת לקוח אמיתית וטבעית שנשמעת כמו הודעת וואטסאפ או המלצה כנה מלקוח מרוצה (2-3 משפטים זורמים, בלי סופרלטיבים מזויפים ובלי להמציא פרטים שלא נמסרו) על אבי חדד. עבודה: "${t.project || "שיפוץ"}", יישוב: "${t.location || ""}", דברי הלקוח: "${t.quote || ""}".`
           );
           t.quote = text.replace(/^["״]|["״]$/g, "");
           card.querySelector('[data-f="quote"]').value = t.quote;
@@ -1888,6 +2336,7 @@ function setupEventListeners() {
       closeModal("admin-studio-modal");
       closeModal("pwa-install-modal");
       closeModal("share-modal");
+      if (!$("live-edit-drawer")?.hidden) closeLiveEditDrawer(true);
     }
     if ($("lightbox")?.classList.contains("open")) {
       if (e.key === "ArrowRight") $("lightbox-prev")?.click();
@@ -1927,7 +2376,13 @@ function setupEventListeners() {
       else openModal("admin-login-modal");
     };
   }
-  if ($("open-admin-studio-btn")) $("open-admin-studio-btn").onclick = openAdminStudio;
+  if ($("toggle-live-edit-btn")) $("toggle-live-edit-btn").onclick = () => setLiveEditMode(!state.liveEditMode);
+  if ($("live-edit-cancel-btn")) $("live-edit-cancel-btn").onclick = () => closeLiveEditDrawer(true);
+  if ($("live-edit-cancel-x")) $("live-edit-cancel-x").onclick = () => closeLiveEditDrawer(true);
+  if ($("open-admin-studio-btn")) $("open-admin-studio-btn").onclick = () => {
+    if (!$("live-edit-drawer")?.hidden) closeLiveEditDrawer(true);
+    openAdminStudio();
+  };
   if ($("google-admin-login-btn")) $("google-admin-login-btn").onclick = handleGoogleAdminLogin;
   if ($("admin-logout-btn")) {
     $("admin-logout-btn").onclick = async () => {
@@ -2094,17 +2549,27 @@ function setupEventListeners() {
     };
   }
 
-  // Backup export / import
+  // Backup export / import (שומר ומשחזר הכל כולל מפתחות ה-API)
   if ($("export-backup-btn")) {
     $("export-backup-btn").onclick = () => {
-      const payload = { exportedAt: new Date().toISOString(), config: state.config, projects: state.projects };
+      if ($("admin-studio-modal")?.classList.contains("open")) saveAiConfigFromUi();
+      const payload = {
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        config: state.draftConfig || state.config,
+        projects: state.projects,
+        cloudProjects: state.cloudProjects,
+        leads: state.leads,
+        aiConfig: getAiConfig(),
+        theme: localStorage.getItem("avi_theme") || "light"
+      };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `hadad360-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `hadad360-full-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(a.href);
-      showToast("📤 קובץ הגיבוי ירד בהצלחה", "success");
+      showToast("📤 גיבוי מלא (כולל מפתחות API ותמונות) ירד למכשיר — שמור במקום פרטי", "success");
     };
   }
   if ($("import-backup-file")) {
@@ -2114,14 +2579,33 @@ function setupEventListeners() {
       try {
         const parsed = JSON.parse(await file.text());
         if (!parsed.config || !Array.isArray(parsed.projects)) throw new Error("פורמט קובץ לא תקין");
+
         const batch = writeBatch(db);
         batch.set(doc(db, "siteConfig", "main"), parsed.config);
-        parsed.projects.forEach((p, idx) => {
-          const { id, ...rest } = p;
-          batch.set(doc(db, "projects", id || `proj-${Date.now()}-${idx}`), { ...rest, order: rest.order ?? idx + 1, hidden: false });
+        const projectsToRestore = Array.isArray(parsed.cloudProjects) && parsed.cloudProjects.length
+          ? parsed.cloudProjects
+          : parsed.projects;
+        projectsToRestore.forEach((p, idx) => {
+          const { id, isAutoDetected, _dirty, ...rest } = p;
+          batch.set(doc(db, "projects", id || `proj-${Date.now()}-${idx}`), {
+            ...rest,
+            order: rest.order ?? idx + 1,
+            hidden: Boolean(rest.hidden)
+          });
         });
         await batch.commit();
-        showToast("✅ הגיבוי שוחזר ופורסם לענן בהצלחה!", "success");
+
+        if (parsed.aiConfig && typeof parsed.aiConfig === "object") {
+          localStorage.setItem(AI_CFG_KEY, JSON.stringify(parsed.aiConfig));
+          populateAiSettingsUi();
+        }
+        if (parsed.theme === "dark" || parsed.theme === "light") {
+          localStorage.setItem("avi_theme", parsed.theme);
+          document.body.classList.toggle("dark-mode", parsed.theme === "dark");
+          if ($("theme-toggle-btn")) $("theme-toggle-btn").textContent = parsed.theme === "dark" ? "☀️" : "🌙";
+        }
+
+        showToast("✅ הגיבוי המלא שוחזר (כולל מפתחות AI) ופורסם לענן!", "success");
         closeModal("admin-studio-modal");
       } catch (err) {
         showToast(`❌ הייבוא נכשל: ${err.message}`, "error");
