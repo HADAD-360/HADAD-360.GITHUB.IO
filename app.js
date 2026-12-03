@@ -426,7 +426,9 @@ function renderBusinessAndHero() {
   setHref("contact-phone-link", telHref);
   setText("contact-phone-link", b.phoneDisplay || "");
   setHref("contact-wa-link", waHref);
-  setHref("contact-email-link", `mailto:${b.email || ""}`);
+  const directMailSubject = encodeURIComponent(`פנייה מהאתר ${b.brandKicker || "HADAD-360"} – בקשה להצעת מחיר`);
+  const directMailBody = encodeURIComponent(`שלום ${b.ownerName || "אבי"},\nהגעתי דרך האתר ואשמח לקבל פרטים והצעת מחיר עבור:\n`);
+  setHref("contact-email-link", b.email ? `mailto:${b.email}?subject=${directMailSubject}&body=${directMailBody}` : "#contact");
   setText("contact-email-link", b.email || "");
   setText("contact-area", b.serviceArea || "");
   setText("contact-hours", b.workingHours || "");
@@ -784,12 +786,32 @@ async function openShareFlow() {
     }
   }
 
-  const fullMsg = `${title}\n${text}\n${url}`;
+  const b = { ...DEFAULT_SITE_CONFIG.business, ...(state.config.business || {}) };
+  const fullMsg = `${title}\n${text}\n\u200E${url}`;
   if ($("share-url-input")) $("share-url-input").value = url;
   if ($("share-wa-link")) $("share-wa-link").href = `https://wa.me/?text=${encodeURIComponent(fullMsg)}`;
   if ($("share-tg-link")) $("share-tg-link").href = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(`${title} — ${text}`)}`;
   if ($("share-fb-link")) $("share-fb-link").href = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`;
-  if ($("share-mail-link")) $("share-mail-link").href = `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(fullMsg)}`;
+
+  const mailInput = $("share-mail-to");
+  const updateShareMailHref = () => {
+    const recipient = (mailInput?.value || "").trim();
+    const toAddr = recipient || (b.email || "");
+    if ($("share-mail-link")) {
+      $("share-mail-link").href = `mailto:${encodeURIComponent(toAddr)}?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(fullMsg)}`;
+    }
+  };
+  if (mailInput) {
+    mailInput.value = b.email || "";
+    mailInput.oninput = updateShareMailHref;
+  }
+  if ($("share-mail-owner-btn")) {
+    $("share-mail-owner-btn").onclick = () => {
+      if (mailInput) mailInput.value = b.email || "";
+      updateShareMailHref();
+    };
+  }
+  updateShareMailHref();
 
   openModal("share-modal");
 }
@@ -2306,7 +2328,39 @@ function initTheme() {
   }
 }
 
+function initSmartScrollDock() {
+  const dock = $("scroll-dock");
+  const upBtn = $("scroll-top-btn");
+  const downBtn = $("scroll-bottom-btn");
+  const divider = $("scroll-dock-divider");
+  if (!dock || !upBtn || !downBtn) return;
+
+  const updateDock = () => {
+    const docEl = document.documentElement;
+    const maxScroll = Math.max(0, docEl.scrollHeight - window.innerHeight);
+    if (maxScroll < 260) {
+      dock.classList.add("is-hidden");
+      return;
+    }
+    dock.classList.remove("is-hidden");
+    const y = window.scrollY;
+    const showUp = y > 160;
+    const showDown = y < maxScroll - 160;
+    upBtn.hidden = !showUp;
+    downBtn.hidden = !showDown;
+    if (divider) divider.hidden = !(showUp && showDown);
+  };
+
+  upBtn.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+  downBtn.onclick = () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
+
+  window.addEventListener("scroll", updateDock, { passive: true });
+  window.addEventListener("resize", updateDock, { passive: true });
+  setTimeout(updateDock, 250);
+}
+
 function setupEventListeners() {
+  initSmartScrollDock();
   window.addEventListener("scroll", () => {
     $("site-header")?.classList.toggle("scrolled", window.scrollY > 12);
   }, { passive: true });
