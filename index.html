@@ -363,6 +363,17 @@
     </svg>
   </a>
 
+  <!-- Smart Scroll Up / Down Dock -->
+  <div class="scroll-dock" id="scroll-dock" aria-label="ניווט מהיר בדף">
+    <button type="button" class="scroll-btn" id="scroll-top-btn" title="גלילה לראש הדף" aria-label="גלילה לראש הדף">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+    </button>
+    <span class="scroll-dock-divider" id="scroll-dock-divider" aria-hidden="true"></span>
+    <button type="button" class="scroll-btn" id="scroll-bottom-btn" title="גלילה לתחתית הדף" aria-label="גלילה לתחתית הדף">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+  </div>
+
   <!-- Mobile Sticky Action Bar -->
   <div class="mobile-sticky-bar" aria-label="יצירת קשר מהירה">
     <a id="mobile-call-btn" href="tel:0532120390" class="btn btn-navy">📞 חייגו עכשיו</a>
@@ -730,11 +741,15 @@
           <input type="text" id="share-url-input" readonly dir="ltr" aria-label="קישור האתר">
           <button type="button" id="share-copy-btn" class="btn btn-primary btn-sm">📋 העתק</button>
         </div>
+        <div class="share-mail-row">
+          <input type="email" id="share-mail-to" dir="ltr" placeholder="מייל הנמען לשליחה (אופציונלי)" aria-label="כתובת מייל הנמען">
+          <button type="button" id="share-mail-owner-btn" class="btn btn-outline btn-xs" title="מלא את המייל של אבי">למייל של אבי</button>
+        </div>
         <div class="share-grid">
           <a id="share-wa-link" href="#" target="_blank" rel="noopener noreferrer" class="share-option-btn share-wa">💬 וואטסאפ</a>
           <a id="share-tg-link" href="#" target="_blank" rel="noopener noreferrer" class="share-option-btn share-tg">✈️ טלגרם</a>
           <a id="share-fb-link" href="#" target="_blank" rel="noopener noreferrer" class="share-option-btn share-fb">📘 פייסבוק</a>
-          <a id="share-mail-link" href="#" class="share-option-btn share-mail">✉️ מייל</a>
+          <a id="share-mail-link" href="#" class="share-option-btn share-mail">✉️ שלח במייל</a>
         </div>
       </div>
     </div>
