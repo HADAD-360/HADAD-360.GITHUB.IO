@@ -58,8 +58,9 @@
         <span id="cloud-sync-label" style="opacity:0.85;font-size:0.84rem;">מסונכרן לענן ✓</span>
       </div>
       <div class="admin-bar-actions">
+        <button type="button" id="toggle-live-edit-btn" class="btn btn-outline-light btn-xs">🪄 מצב עריכה חי בדף</button>
         <button type="button" id="open-admin-studio-btn" class="btn btn-primary btn-xs">
-          ✏️ ערוך אתר ותמונות
+          ⚙️ ניהול מלא
           <span id="new-leads-badge" class="badge-pill" hidden>0</span>
         </button>
         <button type="button" id="admin-logout-btn" class="btn btn-outline-light btn-xs">🚪 התנתק</button>
@@ -70,9 +71,10 @@
   <!-- Header -->
   <header class="site-header" id="site-header">
     <div class="container header-inner">
-      <a href="#top" class="brand-logo" aria-label="אבי חדד שיפוצים - דף הבית">
+      <a href="#top" class="brand-logo" aria-label="HADAD-360 - אבי חדד שיפוצים">
         <img src="./icon.svg" alt="" class="brand-mark" width="46" height="46">
         <div class="brand-text">
+          <span class="brand-kicker" id="brand-kicker">HADAD-360</span>
           <span class="brand-title"><span id="brand-first">אבי</span> <span id="brand-last" class="gold-accent">חדד</span></span>
           <span class="brand-sub" id="brand-subtitle">שיפוצים, השבחה ואחזקת מבנים</span>
         </div>
@@ -445,6 +447,7 @@
         <div class="admin-panel" id="panel-business">
           <div class="editor-card">
             <h4 style="margin:0 0 12px;">פרטי בעל העסק והתקשרות</h4>
+            <div class="form-group"><label>שם המותג מעל הלוגו (לדוגמה: HADAD-360)</label><input id="ed-brandKicker" dir="ltr" placeholder="HADAD-360"></div>
             <div class="form-row">
               <div class="form-group"><label>שם פרטי בלוגו</label><input id="ed-brandFirst"></div>
               <div class="form-group"><label>שם משפחה (זהב)</label><input id="ed-brandLast"></div>
@@ -678,7 +681,7 @@
         <div class="admin-panel" id="panel-backup">
           <div class="editor-card">
             <h4 style="margin:0 0 10px;">ייצוא, ייבוא ואתחול נתונים</h4>
-            <p style="color:var(--text-muted);font-size:0.92rem;">מומלץ לשמור גיבוי JSON מדי פעם. ניתן גם לשחזר או לאפס את הענן לברירת המחדל.</p>
+            <p style="color:var(--text-muted);font-size:0.92rem;">קובץ הגיבוי כולל את כל נתוני האתר, העבודות, התמונות, הפניות וכל מפתחות ה-API שהזנת (שמור את הקובץ במקום פרטי).</p>
             <div style="display:flex;gap:10px;flex-wrap:wrap;">
               <button type="button" id="export-backup-btn" class="btn btn-navy btn-sm">📤 הורד גיבוי JSON מלא</button>
               <label class="btn btn-outline btn-sm">
@@ -734,6 +737,22 @@
           <a id="share-mail-link" href="#" class="share-option-btn share-mail">✉️ מייל</a>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Live Inline Edit Drawer (תצוגה חיה של השינויים על האתר בזמן אמת) -->
+  <div class="live-edit-drawer" id="live-edit-drawer" hidden role="dialog" aria-label="עריכה חיה בזמן אמת">
+    <div class="live-edit-drawer-head">
+      <strong id="live-edit-title">✏️ עריכה חיה</strong>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button type="button" id="live-edit-ai-btn" class="btn btn-ai btn-xs" hidden>✨ נסח עם AI</button>
+        <button type="button" id="live-edit-cancel-x" class="modal-close-btn" aria-label="סגור וביטול">✕</button>
+      </div>
+    </div>
+    <div class="live-edit-drawer-body" id="live-edit-fields"></div>
+    <div class="live-edit-drawer-foot">
+      <button type="button" id="live-edit-cancel-btn" class="btn btn-outline btn-xs">↩️ בטל שינוי</button>
+      <button type="button" id="live-edit-save-btn" class="btn btn-primary btn-xs">💾 שמור ופרסם לענן</button>
     </div>
   </div>
 
