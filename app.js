@@ -193,6 +193,7 @@ const DEFAULT_SECTIONS = {
   processDesc: "ארבעה שלבים פשוטים מהשיחה הראשונה ועד לתוצאה שחיכיתם לה.",
   whyEyebrow: "הערך המוסף שלנו",
   whyTitle: "למה לבחור באבי חדד?",
+  whyDesc: "מקצועיות, אמינות, תוצאה.",
   testimonialsEyebrow: "לקוחות ממליצים",
   testimonialsTitle: "מה אומרים הלקוחות",
   testimonialsDesc: "השקט הנפשי שלכם הוא כרטיס הביקור הכי טוב שלנו.",
@@ -201,7 +202,13 @@ const DEFAULT_SECTIONS = {
   faqDesc: "תשובות קצרות לשאלות שלקוחות שואלים לפני שמתחילים עבודה.",
   contactEyebrow: "דברו איתנו",
   contactTitle: "רוצים הצעת מחיר הוגנת?",
-  contactDesc: "השאירו פרטים בטופס או שלחו הודעה ישירה בוואטסאפ ונחזור אליכם בהקדם."
+  contactDesc: "השאירו פרטים בטופס או שלחו הודעה ישירה בוואטסאפ ונחזור אליכם בהקדם.",
+  contactCardTitle: "פרטי התקשרות ישירים",
+  contactCardDesc: "זמינים לייעוץ ראשוני, הצעות מחיר ותיאום פגישה בשטח.",
+  formCardTitle: "בקשה להצעת מחיר",
+  formCardDesc: "מלאו כמה פרטים קצרים — ניתן לשלוח ישירות בוואטסאפ או להשאיר פנייה באתר.",
+  formWaBtnText: "💬 שליחה מהירה בוואטסאפ",
+  formSubmitBtnText: "📩 השארת פנייה"
 };
 
 function getProjectImages(proj) {
@@ -235,10 +242,22 @@ function applySectionHeadings() {
   if (whyHeader) {
     if (whyHeader.querySelector(".section-eyebrow")) whyHeader.querySelector(".section-eyebrow").textContent = s.whyEyebrow;
     if (whyHeader.querySelector("h2")) whyHeader.querySelector("h2").textContent = s.whyTitle;
+    if ($("why-slogan") && s.whyDesc) $("why-slogan").textContent = s.whyDesc;
   }
   setHeader("#testimonials .section-header", s.testimonialsEyebrow, s.testimonialsTitle, s.testimonialsDesc);
   setHeader("#faq .section-header", s.faqEyebrow, s.faqTitle, s.faqDesc);
   setHeader("#contact .section-header", s.contactEyebrow, s.contactTitle, s.contactDesc);
+
+  const infoH3 = document.querySelector(".contact-info-card h3");
+  const infoP = document.querySelector(".contact-info-card > p");
+  const formH3 = document.querySelector(".contact-form-card h3");
+  const formP = document.querySelector(".contact-form-card > p");
+  if (infoH3 && s.contactCardTitle) infoH3.textContent = s.contactCardTitle;
+  if (infoP && s.contactCardDesc) infoP.textContent = s.contactCardDesc;
+  if (formH3 && s.formCardTitle) formH3.textContent = s.formCardTitle;
+  if (formP && s.formCardDesc) formP.textContent = s.formCardDesc;
+  if ($("send-wa-btn") && s.formWaBtnText) $("send-wa-btn").textContent = s.formWaBtnText;
+  if ($("send-form-btn") && s.formSubmitBtnText) $("send-form-btn").textContent = s.formSubmitBtnText;
 }
 
 let app = null;
@@ -384,11 +403,11 @@ function renderBusinessAndHero() {
   const b = { ...DEFAULT_SITE_CONFIG.business, ...(state.config.business || {}) };
   const h = { ...DEFAULT_SITE_CONFIG.hero, ...(state.config.hero || {}) };
 
-  const defaultWaMsg = `שלום ${b.ownerName || "אבי"}, הגעתי דרך האתר ואשמח לקבל הצעת מחיר לעבודה.`;
+  const defaultWaMsg = b.whatsappDefaultMsg || `שלום ${b.ownerName || "אבי"}, הגעתי דרך האתר ואשמח לקבל הצעת מחיר לעבודה.`;
   const waHref = buildWhatsAppUrl(b.whatsappNumber, defaultWaMsg);
   const telHref = `tel:${(b.phoneClean || b.phoneDisplay || "").replace(/\D/g, "")}`;
 
-  document.title = "HADAD-360";
+  document.title = b.siteTitle || "HADAD-360";
   $("brand-first").textContent = b.brandFirst || "";
   $("brand-last").textContent = b.brandLast || "";
   $("brand-subtitle").textContent = b.subtitle || "";
@@ -405,6 +424,7 @@ function renderBusinessAndHero() {
   $("hero-wa-cta").href = waHref;
   $("hero-secondary-cta").textContent = h.secondaryCta || "צפייה בעבודות";
   $("hero-phone-link").href = telHref;
+  if ($("hero-phone-prompt")) $("hero-phone-prompt").textContent = h.phonePrompt || "מעדיפים לדבר ישירות? חייגו לאבי:";
   $("hero-phone-num").textContent = b.phoneDisplay || "";
 
   const heroImg = $("hero-featured-img");
@@ -426,7 +446,7 @@ function renderBusinessAndHero() {
   $("mobile-wa-btn").href = waHref;
 
   $("footer-brand").textContent = `${b.brandFirst} ${b.brandLast} – ${b.subtitle}`;
-  $("footer-year").textContent = `© ${new Date().getFullYear()} כל הזכויות שמורות`;
+  $("footer-year").textContent = `© ${new Date().getFullYear()} ${b.footerText || "כל הזכויות שמורות"}`;
 
   const socialEl = $("social-links");
   socialEl.innerHTML = "";
@@ -840,6 +860,229 @@ async function handleGoogleAdminLogin() {
 }
 
 // =========================================================================
+// מנוע שיתוף חכם (Native Share במובייל + חלון שיתוף מעוצב)
+// =========================================================================
+function getSharePayload() {
+  const b = { ...DEFAULT_SITE_CONFIG.business, ...(state.config.business || {}) };
+  const url = `${window.location.origin}${window.location.pathname}`;
+  const title = b.shareTitle || `${b.siteTitle || "HADAD-360"} – ${b.brandFirst} ${b.brandLast}`;
+  const text = b.shareText || `${b.brandFirst} ${b.brandLast} – ${b.subtitle}. ${b.slogan} חייגו ${b.phoneDisplay}`;
+  return { title, text, url };
+}
+
+async function openShareFlow() {
+  const { title, text, url } = getSharePayload();
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+
+  if (isMobile && navigator.share) {
+    try {
+      await navigator.share({ title, text, url });
+      return;
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+    }
+  }
+
+  const fullMsg = `${title}\n${text}\n${url}`;
+  if ($("share-url-input")) $("share-url-input").value = url;
+  if ($("share-wa-link")) $("share-wa-link").href = `https://wa.me/?text=${encodeURIComponent(fullMsg)}`;
+  if ($("share-tg-link")) $("share-tg-link").href = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(`${title} — ${text}`)}`;
+  if ($("share-fb-link")) $("share-fb-link").href = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`;
+  if ($("share-mail-link")) $("share-mail-link").href = `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(fullMsg)}`;
+
+  openModal("share-modal");
+}
+
+// =========================================================================
+// מנוע AI חינמי מרובה ספקים (Gemini Vision / Groq / OpenRouter / Grok / OpenAI / חינמי ללא מפתח)
+// =========================================================================
+const AI_CFG_KEY = "hadad360_ai_cfg_v1";
+
+function getAiConfig() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(AI_CFG_KEY) || "{}");
+    return {
+      provider: raw.provider || "auto",
+      gemini: (raw.gemini || "").trim(),
+      groq: (raw.groq || "").trim(),
+      openrouter: (raw.openrouter || "").trim(),
+      grok: (raw.grok || "").trim(),
+      openai: (raw.openai || "").trim()
+    };
+  } catch {
+    return { provider: "auto", gemini: "", groq: "", openrouter: "", grok: "", openai: "" };
+  }
+}
+
+function saveAiConfigFromUi() {
+  const cfg = {
+    provider: $("ai-provider-select")?.value || "auto",
+    gemini: ($("ai-key-gemini")?.value || "").replace(/\s+/g, ""),
+    groq: ($("ai-key-groq")?.value || "").replace(/\s+/g, ""),
+    openrouter: ($("ai-key-openrouter")?.value || "").replace(/\s+/g, ""),
+    grok: ($("ai-key-grok")?.value || "").replace(/\s+/g, ""),
+    openai: ($("ai-key-openai")?.value || "").replace(/\s+/g, "")
+  };
+  localStorage.setItem(AI_CFG_KEY, JSON.stringify(cfg));
+  return cfg;
+}
+
+function populateAiSettingsUi() {
+  const cfg = getAiConfig();
+  if ($("ai-provider-select")) $("ai-provider-select").value = cfg.provider;
+  if ($("ai-key-gemini")) $("ai-key-gemini").value = cfg.gemini;
+  if ($("ai-key-groq")) $("ai-key-groq").value = cfg.groq;
+  if ($("ai-key-openrouter")) $("ai-key-openrouter").value = cfg.openrouter;
+  if ($("ai-key-grok")) $("ai-key-grok").value = cfg.grok;
+  if ($("ai-key-openai")) $("ai-key-openai").value = cfg.openai;
+}
+
+async function resolveImageToInlineData(src) {
+  if (!src || src.endsWith(".svg")) return null;
+  if (src.startsWith("data:image/")) {
+    const [meta, b64] = src.split(",");
+    const mimeMatch = meta.match(/data:(image\/[^;]+)/);
+    return b64 ? { mimeType: mimeMatch ? mimeMatch[1] : "image/jpeg", data: b64 } : null;
+  }
+  try {
+    const res = await fetch(src);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    if (!blob.type.startsWith("image/") || blob.type.includes("svg")) return null;
+    const dataUrl = await compressImageForFirestore(blob, 800, 320000);
+    const b64 = dataUrl.split(",")[1];
+    return b64 ? { mimeType: "image/jpeg", data: b64 } : null;
+  } catch {
+    return null;
+  }
+}
+
+async function callGeminiProvider(key, systemPrompt, userPrompt, imageData = null) {
+  const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  let lastErr = "Gemini error";
+  for (const model of models) {
+    const parts = [{ text: `${systemPrompt}\n\n${userPrompt}` }];
+    if (imageData) {
+      parts.push({ inline_data: { mime_type: imageData.mimeType, data: imageData.data } });
+    }
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts }] })
+      }
+    );
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) {
+      const txt = json?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
+      if (txt) return { text: txt, engine: `Google Gemini (${model})` };
+    }
+    lastErr = json?.error?.message || `HTTP ${res.status}`;
+  }
+  throw new Error(lastErr);
+}
+
+async function callOpenAICompatible(endpoint, key, model, systemPrompt, userPrompt, extraHeaders = {}) {
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${key}`,
+      ...extraHeaders
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt }
+      ],
+      temperature: 0.65
+    })
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json?.error?.message || `HTTP ${res.status}`);
+  const txt = json?.choices?.[0]?.message?.content?.trim();
+  if (!txt) throw new Error("Empty AI response");
+  return txt;
+}
+
+async function callKeylessFreeAI(systemPrompt, userPrompt) {
+  const res = await fetch("https://text.pollinations.ai/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt }
+      ],
+      model: "openai",
+      private: true
+    })
+  });
+  if (!res.ok) throw new Error(`Free AI HTTP ${res.status}`);
+  const txt = (await res.text()).trim();
+  if (!txt || txt.startsWith("<!DOCTYPE")) throw new Error("תגובה לא תקינה מהמנוע החינמי");
+  return { text: txt, engine: "מנוע חינמי ללא מפתח" };
+}
+
+async function runFreeAI(userPrompt, { imageSrc = null, expectJson = false } = {}) {
+  const cfg = getAiConfig();
+  const b = state.config.business || DEFAULT_SITE_CONFIG.business;
+  const systemPrompt = [
+    `אתה קופירייטר ישראלי מומחה לעסק השיפוצים "${b.brandFirst} ${b.brandLast} – ${b.subtitle}" (${b.siteTitle || "HADAD-360"}).`,
+    `תחומי העיסוק: עבודות גבס, צבע ושפכטל, אינסטלציה, השבחת מבנים, אחזקת מבנים ועבודות חוץ (דקים, גדרות, ריצוף).`,
+    `כתוב בעברית טבעית, אמינה, ברורה ומושכת לקוחות, בלי הגזמות מלאכותיות ובלי להמציא מספרים/עובדות שלא סופקו.`,
+    expectJson ? "החזר אובייקט JSON תקין בלבד ללא טקסט מסביב וללא סימני markdown." : "החזר אך ורק את הטקסט הסופי המוכן להדבקה באתר, ללא הקדמות וללא מרכאות מיותרות."
+  ].join(" ");
+
+  const imageData = imageSrc && cfg.gemini ? await resolveImageToInlineData(imageSrc) : null;
+
+  const runners = {
+    gemini: cfg.gemini ? () => callGeminiProvider(cfg.gemini, systemPrompt, userPrompt, imageData) : null,
+    groq: cfg.groq ? async () => ({
+      text: await callOpenAICompatible("https://api.groq.com/openai/v1/chat/completions", cfg.groq, "llama-3.3-70b-versatile", systemPrompt, userPrompt),
+      engine: "Groq (Llama 3.3)"
+    }) : null,
+    openrouter: cfg.openrouter ? async () => ({
+      text: await callOpenAICompatible("https://openrouter.ai/api/v1/chat/completions", cfg.openrouter, "openrouter/free", systemPrompt, userPrompt, { "HTTP-Referer": window.location.origin, "X-Title": "HADAD-360" }),
+      engine: "OpenRouter (Free)"
+    }) : null,
+    grok: cfg.grok ? async () => ({
+      text: await callOpenAICompatible("https://api.x.ai/v1/chat/completions", cfg.grok, "grok-3-mini", systemPrompt, userPrompt),
+      engine: "xAI Grok"
+    }) : null,
+    openai: cfg.openai ? async () => ({
+      text: await callOpenAICompatible("https://api.openai.com/v1/chat/completions", cfg.openai, "gpt-4o-mini", systemPrompt, userPrompt),
+      engine: "ChatGPT (OpenAI)"
+    }) : null,
+    free: () => callKeylessFreeAI(systemPrompt, userPrompt)
+  };
+
+  const baseOrder = ["gemini", "groq", "openrouter", "grok", "openai", "free"];
+  const order = cfg.provider !== "auto" && runners[cfg.provider]
+    ? [cfg.provider, ...baseOrder.filter((p) => p !== cfg.provider)]
+    : baseOrder;
+
+  const errors = [];
+  for (const name of order) {
+    if (!runners[name]) continue;
+    try {
+      return await runners[name]();
+    } catch (err) {
+      errors.push(`${name}: ${err.message}`);
+    }
+  }
+  throw new Error(`כל מנועי ה-AI נכשלו (${errors.join(" | ")}). מומלץ להזין מפתח חינמי של Google Gemini או Groq בלשונית ✨ עוזר AI.`);
+}
+
+function extractJsonObject(raw) {
+  const cleaned = String(raw || "").replace(/```json|```/gi, "").trim();
+  const match = cleaned.match(/\{[\s\S]*\}/);
+  return JSON.parse(match ? match[0] : cleaned);
+}
+
+// =========================================================================
 // Admin Studio (עריכת כל פרטי האתר והתמונות בזמן אמת)
 // =========================================================================
 function openAdminStudio() {
@@ -853,6 +1096,7 @@ function openAdminStudio() {
   state.draftConfig.whyUs = state.draftConfig.whyUs || structuredClone(DEFAULT_SITE_CONFIG.whyUs);
   state.draftProjects = structuredClone([...state.projects].sort((a, b) => (a.order ?? 999) - (b.order ?? 999)));
   populateBusinessForm();
+  populateAiSettingsUi();
   renderAdminSectionsEditor();
   renderAdminProjectsEditor();
   renderAdminServicesAndStats();
@@ -866,12 +1110,16 @@ function renderAdminSectionsEditor() {
   if (!host) return;
   const s = state.draftConfig.sections;
   const fields = [
-    ["servicesTitle", "כותרת אזור שירותים"], ["servicesDesc", "תיאור אזור שירותים"],
-    ["projectsTitle", "כותרת גלריית עבודות"], ["projectsDesc", "תיאור גלריית עבודות"],
-    ["processTitle", "כותרת שלבי עבודה"], ["processDesc", "תיאור שלבי עבודה"],
-    ["whyTitle", "כותרת יתרונות (למה לבחור)"], ["testimonialsTitle", "כותרת המלצות"],
-    ["faqTitle", "כותרת שאלות נפוצות"], ["contactTitle", "כותרת יצירת קשר"],
-    ["contactDesc", "תיאור יצירת קשר"]
+    ["servicesEyebrow", "תגית עליונה – שירותים"], ["servicesTitle", "כותרת – שירותים"], ["servicesDesc", "תיאור – שירותים"],
+    ["projectsEyebrow", "תגית עליונה – עבודות"], ["projectsTitle", "כותרת – גלריית עבודות"], ["projectsDesc", "תיאור – גלריית עבודות"],
+    ["processEyebrow", "תגית עליונה – איך עובדים"], ["processTitle", "כותרת – איך עובדים"], ["processDesc", "תיאור – איך עובדים"],
+    ["whyEyebrow", "תגית עליונה – יתרונות"], ["whyTitle", "כותרת – יתרונות"], ["whyDesc", "תיאור – יתרונות"],
+    ["testimonialsEyebrow", "תגית עליונה – המלצות"], ["testimonialsTitle", "כותרת – המלצות"], ["testimonialsDesc", "תיאור – המלצות"],
+    ["faqEyebrow", "תגית עליונה – שאלות נפוצות"], ["faqTitle", "כותרת – שאלות נפוצות"], ["faqDesc", "תיאור – שאלות נפוצות"],
+    ["contactEyebrow", "תגית עליונה – יצירת קשר"], ["contactTitle", "כותרת – יצירת קשר"], ["contactDesc", "תיאור – יצירת קשר"],
+    ["contactCardTitle", "כותרת כרטיס פרטי קשר"], ["contactCardDesc", "תיאור כרטיס פרטי קשר"],
+    ["formCardTitle", "כותרת כרטיס טופס הצעת מחיר"], ["formCardDesc", "תיאור כרטיס טופס הצעת מחיר"],
+    ["formWaBtnText", "טקסט כפתור וואטסאפ בטופס"], ["formSubmitBtnText", "טקסט כפתור שליחת פנייה בטופס"]
   ];
   host.innerHTML = `<div class="form-row">${fields.map(([k, lbl]) => `
     <div class="form-group"><label>${lbl}</label><input data-sec-k="${k}"></div>
@@ -909,8 +1157,14 @@ function populateBusinessForm() {
   bindDraftInput("ed-workingHours", () => b.workingHours, (v) => b.workingHours = v);
   bindDraftInput("ed-facebookUrl", () => b.facebookUrl, (v) => b.facebookUrl = v.trim());
   bindDraftInput("ed-instagramUrl", () => b.instagramUrl, (v) => b.instagramUrl = v.trim());
+  bindDraftInput("ed-siteTitle", () => b.siteTitle || "HADAD-360", (v) => b.siteTitle = v);
+  bindDraftInput("ed-footerText", () => b.footerText || "כל הזכויות שמורות", (v) => b.footerText = v);
+  bindDraftInput("ed-whatsappDefaultMsg", () => b.whatsappDefaultMsg || "", (v) => b.whatsappDefaultMsg = v);
+  bindDraftInput("ed-shareTitle", () => b.shareTitle || "", (v) => b.shareTitle = v);
+  bindDraftInput("ed-shareText", () => b.shareText || "", (v) => b.shareText = v);
   bindDraftInput("ed-formspreeEndpoint", () => b.formspreeEndpoint, (v) => b.formspreeEndpoint = v.trim());
 
+  bindDraftInput("ed-hero-phonePrompt", () => h.phonePrompt || "מעדיפים לדבר ישירות? חייגו לאבי:", (v) => h.phonePrompt = v);
   bindDraftInput("ed-hero-badge", () => h.badge, (v) => h.badge = v);
   bindDraftInput("ed-hero-headline", () => h.headline, (v) => h.headline = v);
   bindDraftInput("ed-hero-description", () => h.description, (v) => h.description = v);
@@ -968,6 +1222,7 @@ function renderAdminProjectsEditor() {
       <div class="editor-card-head">
         <strong>עבודה #${idx + 1}: ${escapeHtml(proj.title || "ללא כותרת")} (${imgs.length} תמונות) ${proj.isAutoDetected ? '<span class="badge-pill" style="background:var(--gold);color:var(--navy-deep);margin-right:6px;">🆕 ממתין לעריכה</span>' : ""}</strong>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-ai btn-xs" data-ai-proj>✨ תאר עם AI</button>
           <button type="button" class="btn btn-outline btn-xs" data-move="-1">↑</button>
           <button type="button" class="btn btn-outline btn-xs" data-move="1">↓</button>
           <button type="button" class="btn btn-primary btn-xs" data-save-proj>💾 שמור עבודה</button>
@@ -1056,6 +1311,29 @@ function renderAdminProjectsEditor() {
       }
     };
 
+    card.querySelector("[data-ai-proj]").onclick = async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "✨ מנסח...";
+      try {
+        const hint = `כותרת נוכחית: "${proj.title || ""}", קטגוריה: "${proj.category || ""}", מיקום: "${proj.location || ""}", תיאור/רמז קיים: "${proj.description || ""}".`;
+        const prompt = `צור כותרת מרשימה, קטגוריה מתאימה ותיאור מקצועי קצר (2 משפטים) לעבודת שיפוץ/בנייה עבור גלריית האתר. אם מצורפת תמונה — תאר במדויק את מה שרואים בה בלי להמציא פרטים שלא נראים. ${hint}\nהחזר JSON בלבד במבנה: {"title":"...","category":"...","description":"..."}`;
+        const { text, engine } = await runFreeAI(prompt, { imageSrc: imgs[0] || null, expectJson: true });
+        const parsed = extractJsonObject(text);
+        if (parsed.title) proj.title = parsed.title;
+        if (parsed.category) proj.category = parsed.category;
+        if (parsed.description) proj.description = parsed.description;
+        proj._dirty = true;
+        card.querySelectorAll("[data-f]").forEach((inp) => { inp.value = proj[inp.dataset.f] || ""; });
+        showToast(`✨ נוצר תיאור באמצעות ${engine}! לחץ 'שמור עבודה' לפרסום.`, "success");
+      } catch (err) {
+        showToast(`❌ ${err.message}`, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✨ תאר עם AI";
+      }
+    };
+
     card.querySelector("[data-save-proj]").onclick = async () => {
       setCloudStatus("syncing", "שומר עבודה לענן...");
       try {
@@ -1120,7 +1398,10 @@ function renderAdminServicesAndStats() {
     card.innerHTML = `
       <div class="editor-card-head">
         <strong>שירות #${idx + 1}</strong>
-        <button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-ai btn-xs" data-ai-srv>✨ שפר תיאור AI</button>
+          <button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button>
+        </div>
       </div>
       <div class="form-row">
         <div class="form-group"><label>שם השירות</label><input data-f="title"></div>
@@ -1142,6 +1423,24 @@ function renderAdminServicesAndStats() {
       inp.value = srv[inp.dataset.f] || "";
       inp.oninput = () => { srv[inp.dataset.f] = inp.value; };
     });
+    card.querySelector("[data-ai-srv]").onclick = async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "✨ מנסח...";
+      try {
+        const { text, engine } = await runFreeAI(
+          `נסח תיאור שירות מקצועי ומשכנע (משפט-שניים, עד 25 מילים) עבור השירות "${srv.title}" באתר של אבי חדד שיפוצים. טיוטה קיימת: "${srv.description || ""}".`
+        );
+        srv.description = text;
+        card.querySelector('[data-f="description"]').value = text;
+        showToast(`✨ התיאור שופר (${engine})`, "success");
+      } catch (err) {
+        showToast(`❌ ${err.message}`, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✨ שפר תיאור AI";
+      }
+    };
     card.querySelector("[data-del]").onclick = () => {
       state.draftConfig.services.splice(idx, 1);
       renderAdminServicesAndStats();
@@ -1165,11 +1464,29 @@ function renderAdminServicesAndStats() {
       inp.value = st[inp.dataset.f] || "";
       inp.oninput = () => { st[inp.dataset.f] = inp.value; };
     });
-    card.querySelector("[data-del]").onclick = () => {
-      state.draftConfig.stats.splice(idx, 1);
-      renderAdminServicesAndStats();
+    card.querySelector("[data-ai-testim]").onclick = async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "✨ מנסח...";
+      try {
+        const { text, engine } = await runFreeAI(
+          `נסח המלצת לקוח טבעית ואמינה בעברית (2-3 משפטים קצרים, בגוף ראשון, בלי קלישאות מוגזמות) על אבי חדד שיפוצים. סוג העבודה: "${t.project || "שיפוץ"}", יישוב: "${t.location || ""}", הערות/ציטוט גולמי: "${t.quote || ""}".`
+        );
+        t.quote = text.replace(/^["״]|["״]$/g, "");
+        card.querySelector('[data-f="quote"]').value = t.quote;
+        showToast(`✨ ההמלצה נוסחה (${engine})`, "success");
+      } catch (err) {
+        showToast(`❌ ${err.message}`, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✨ נסח המלצה AI";
+      }
     };
-    stHost.appendChild(card);
+    card.querySelector("[data-del]").onclick = () => {
+      state.draftConfig.testimonials.splice(idx, 1);
+      renderAdminTrustEditor();
+    };
+    tHost.appendChild(card);
   });
 
   const pHost = $("admin-process-list");
@@ -1231,7 +1548,10 @@ function renderAdminTrustEditor() {
     card.innerHTML = `
       <div class="editor-card-head">
         <strong>המלצה #${idx + 1}</strong>
-        <button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-ai btn-xs" data-ai-testim>✨ נסח המלצה AI</button>
+          <button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button>
+        </div>
       </div>
       <div class="form-row">
         <div class="form-group"><label>שם הלקוח</label><input data-f="name"></div>
@@ -1259,7 +1579,10 @@ function renderAdminTrustEditor() {
     card.innerHTML = `
       <div class="editor-card-head">
         <strong>שאלה #${idx + 1}</strong>
-        <button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-ai btn-xs" data-ai-faq>✨ נסח תשובה AI</button>
+          <button type="button" class="btn btn-danger-soft btn-xs" data-del>מחק</button>
+        </div>
       </div>
       <div class="form-group"><label>השאלה</label><input data-f="question"></div>
       <div class="form-group" style="margin-bottom:0;"><label>התשובה</label><textarea rows="2" data-f="answer"></textarea></div>
@@ -1268,6 +1591,24 @@ function renderAdminTrustEditor() {
       inp.value = f[inp.dataset.f] || "";
       inp.oninput = () => { f[inp.dataset.f] = inp.value; };
     });
+    card.querySelector("[data-ai-faq]").onclick = async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "✨ מנסח...";
+      try {
+        const { text, engine } = await runFreeAI(
+          `ענה בצורה ברורה, מקצועית ומרגיעה (2-3 משפטים) על השאלה הנפוצה הבאה באתר של אבי חדד שיפוצים: "${f.question}". תשובה קיימת/רמז: "${f.answer || ""}".`
+        );
+        f.answer = text;
+        card.querySelector('[data-f="answer"]').value = text;
+        showToast(`✨ התשובה נוסחה (${engine})`, "success");
+      } catch (err) {
+        showToast(`❌ ${err.message}`, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✨ נסח תשובה AI";
+      }
+    };
     card.querySelector("[data-del]").onclick = () => {
       state.draftConfig.faqs.splice(idx, 1);
       renderAdminTrustEditor();
@@ -1529,6 +1870,7 @@ function setupEventListeners() {
       closeModal("admin-login-modal");
       closeModal("admin-studio-modal");
       closeModal("pwa-install-modal");
+      closeModal("share-modal");
     }
     if ($("lightbox").classList.contains("open")) {
       if (e.key === "ArrowRight") $("lightbox-prev").click();
@@ -1637,6 +1979,109 @@ function setupEventListeners() {
 
   $("save-all-config-btn").onclick = saveAllConfigToCloud;
   $("seed-default-cloud-btn").onclick = seedDefaultDataToCloud;
+
+  // Share buttons & copy link
+  ["header-share-btn", "hero-share-btn", "mobile-share-btn"].forEach((id) => {
+    if ($(id)) $(id).onclick = openShareFlow;
+  });
+  if ($("share-copy-btn")) {
+    $("share-copy-btn").onclick = async () => {
+      const url = $("share-url-input")?.value || window.location.href;
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast("📋 קישור האתר הועתק!", "success");
+      } catch {
+        $("share-url-input")?.select();
+        document.execCommand("copy");
+        showToast("📋 קישור האתר הועתק!", "success");
+      }
+    };
+  }
+
+  // AI Settings, Test, Hero Polish & Free Copywriter Sandbox
+  if ($("ai-save-keys-btn")) {
+    $("ai-save-keys-btn").onclick = () => {
+      saveAiConfigFromUi();
+      showToast("✅ הגדרות ומפתחות ה-AI נשמרו בדפדפן שלך בלבד", "success");
+    };
+  }
+  if ($("ai-test-btn")) {
+    $("ai-test-btn").onclick = async () => {
+      saveAiConfigFromUi();
+      const status = $("ai-test-status");
+      status.textContent = "⏳ בודק חיבור...";
+      status.style.color = "var(--text-muted)";
+      try {
+        const { engine } = await runFreeAI("החזר מילה אחת בלבד: עובד");
+        status.textContent = `✅ מחובר בהצלחה דרך ${engine}`;
+        status.style.color = "#22C55E";
+      } catch (err) {
+        status.textContent = `❌ ${err.message}`;
+        status.style.color = "#EF4444";
+      }
+    };
+  }
+  if ($("ai-polish-hero-btn")) {
+    $("ai-polish-hero-btn").onclick = async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "✨ משפר...";
+      try {
+        const h = state.draftConfig.hero;
+        const prompt = `שפר את כותרת הפתיחה והתיאור הקצר לראש האתר של אבי חדד שיפוצים כך שיהיו חדים, אמינים ומושכים לקוחות. כותרת נוכחית: "${h.headline}", תיאור נוכחי: "${h.description}". החזר JSON בלבד במבנה: {"headline":"...","description":"..."}`;
+        const { text, engine } = await runFreeAI(prompt, { expectJson: true });
+        const parsed = extractJsonObject(text);
+        if (parsed.headline) { h.headline = parsed.headline; $("ed-hero-headline").value = parsed.headline; }
+        if (parsed.description) { h.description = parsed.description; $("ed-hero-description").value = parsed.description; }
+        showToast(`✨ אזור הפתיחה שופר (${engine}) — לחץ 'שמור ופרסם'`, "success");
+      } catch (err) {
+        showToast(`❌ ${err.message}`, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✨ שפר כותרת ותיאור עם AI";
+      }
+    };
+  }
+  if ($("ai-sandbox-run-btn")) {
+    $("ai-sandbox-run-btn").onclick = async (e) => {
+      const input = ($("ai-sandbox-input")?.value || "").trim();
+      if (!input) { showToast("נא לכתוב קודם כמה מילים או פרטים לניסוח", "error"); return; }
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "✨ מנסח...";
+      try {
+        const typeMap = {
+          project: "תיאור עבודה מקצועי לגלריית האתר (כותרת + תיאור קצר)",
+          testimonial: "המלצת לקוח מרוצה טבעית ואמינה בגוף ראשון",
+          service: "תיאור שירות ברור ומשכנע",
+          about: "טקסט שיווקי מקצועי ואמין לאתר העסק",
+          faq: "שאלה ותשובה ברורה ללקוחות",
+          whatsapp: "הודעת שיתוף ופרסום קצרה ומזמינה לוואטסאפ"
+        };
+        const chosen = typeMap[$("ai-sandbox-type").value] || "טקסט שיווקי";
+        const tone = $("ai-sandbox-tone").value;
+        const { text, engine } = await runFreeAI(`צור ${chosen} בסגנון ${tone}, בהתבסס על המידע הבא:\n${input}`);
+        const out = $("ai-sandbox-output");
+        out.value = text;
+        out.hidden = false;
+        $("ai-sandbox-copy-btn").hidden = false;
+        showToast(`✨ הטקסט מוכן (${engine})`, "success");
+      } catch (err) {
+        showToast(`❌ ${err.message}`, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✨ נסח עבורי עם AI";
+      }
+    };
+  }
+  if ($("ai-sandbox-copy-btn")) {
+    $("ai-sandbox-copy-btn").onclick = async () => {
+      const txt = $("ai-sandbox-output")?.value || "";
+      if (!txt) return;
+      await navigator.clipboard.writeText(txt).catch(() => {});
+      showToast("📋 הטקסט הועתק!", "success");
+    };
+  }
 
   // Backup Export / Import
   $("export-backup-btn").onclick = () => {
