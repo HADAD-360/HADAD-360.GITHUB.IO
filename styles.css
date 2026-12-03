@@ -532,6 +532,63 @@ body.dark-mode .contact-form-card h3 { color: #fff; }
 }
 .floating-wa:hover { transform: scale(1.08); }
 
+/* Smart Scroll Up / Down Dock */
+.scroll-dock {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: rgba(15, 33, 56, 0.9);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(198, 151, 73, 0.55);
+  border-radius: 999px;
+  padding: 5px;
+  gap: 3px;
+  box-shadow: 0 10px 26px rgba(9, 21, 37, 0.28);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.scroll-dock.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(10px);
+}
+.scroll-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: #F3D59B;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background var(--transition), color var(--transition), transform var(--transition);
+}
+.scroll-btn:hover {
+  background: var(--gold);
+  color: var(--navy-deep);
+  transform: scale(1.06);
+}
+.scroll-btn[hidden],
+.scroll-dock-divider[hidden] {
+  display: none;
+}
+.scroll-dock-divider {
+  width: 22px;
+  height: 1px;
+  background: rgba(198, 151, 73, 0.35);
+}
+body:has(.modal-backdrop.open) .scroll-dock,
+body:has(.lightbox.open) .scroll-dock,
+body:has(.live-edit-drawer:not([hidden])) .scroll-dock {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .mobile-sticky-bar {
   display: none; position: fixed; bottom: 0; left: 0; right: 0; z-index: 950;
   background: var(--surface); border-top: 1px solid var(--border);
@@ -600,12 +657,14 @@ body.dark-mode .contact-form-card h3 { color: #fff; }
 .google-btn:hover { background: #2563EB; }
 
 /* Share Modal */
-.share-url-box { display: flex; gap: 8px; margin-bottom: 16px; }
-.share-url-box input {
+.share-url-box { display: flex; gap: 8px; margin-bottom: 10px; }
+.share-url-box input,
+.share-mail-row input {
   flex: 1; min-width: 0; padding: 10px 12px;
   border: 1.5px solid var(--border); border-radius: var(--radius-sm);
   background: var(--surface-muted); color: var(--text); font-size: 0.9rem;
 }
+.share-mail-row { display: flex; gap: 8px; margin-bottom: 14px; align-items: stretch; }
 .share-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .share-option-btn {
   display: flex; align-items: center; justify-content: center; gap: 8px;
@@ -771,7 +830,7 @@ body.live-edit-mode .live-edit-pencil { display: inline-flex; }
 
 /* Toast */
 #toast-container {
-  position: fixed; bottom: 24px; right: 24px; z-index: 3000;
+  position: fixed; bottom: 24px; right: 86px; z-index: 3000;
   display: flex; flex-direction: column; gap: 8px; max-width: min(92vw, 380px);
 }
 .toast-msg {
@@ -873,6 +932,13 @@ body.live-edit-mode .live-edit-pencil { display: inline-flex; }
   .footer-inner, .footer-links { justify-content: center; }
 
   .floating-wa { display: none; }
+  .scroll-dock {
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    right: 12px;
+    padding: 4px;
+    background: rgba(15, 33, 56, 0.84);
+  }
+  .scroll-btn { width: 36px; height: 36px; }
   .mobile-sticky-bar {
     display: flex;
     padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
