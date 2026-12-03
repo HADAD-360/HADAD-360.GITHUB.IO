@@ -356,7 +356,7 @@ function applySectionHeadings() {
   if (whyHeader) {
     if (whyHeader.querySelector(".section-eyebrow")) whyHeader.querySelector(".section-eyebrow").textContent = s.whyEyebrow;
     if (whyHeader.querySelector("h2")) whyHeader.querySelector("h2").textContent = s.whyTitle;
-    if ($("why-slogan") && s.whyDesc) $("why-slogan").textContent = s.whyDesc;
+    if ($("why-slogan")) $("why-slogan").textContent = state.config.sections?.whyDesc || state.config.business?.slogan || s.whyDesc;
   }
   setHeader("#testimonials .section-header", s.testimonialsEyebrow, s.testimonialsTitle, s.testimonialsDesc);
   setHeader("#faq .section-header", s.faqEyebrow, s.faqTitle, s.faqDesc);
@@ -1897,6 +1897,10 @@ function setupEventListeners() {
 
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
     btn.onclick = () => closeModal(btn.dataset.closeModal);
+  });
+  ["share-modal", "pwa-install-modal", "admin-login-modal"].forEach((id) => {
+    const modal = $(id);
+    if (modal) modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(id); });
   });
 
   // Share buttons
