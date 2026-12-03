@@ -67,6 +67,7 @@ const state = {
   lightboxItems: [],
   lightboxIndex: 0,
   unsubLeads: null,
+  unsubAdminSecrets: null,
   draftConfig: null,
   draftProjects: null,
   cloudProjects: [],
@@ -825,6 +826,51 @@ function saveAiConfigFromUi() {
   return cfg;
 }
 
+async function saveAiConfigToCloud(cfg, silent = false) {
+  if (!db || !state.isAdmin) return false;
+  const payload = {
+    provider: String(cfg?.provider || "auto").slice(0, 40),
+    gemini: String(cfg?.gemini || "").trim().slice(0, 300),
+    groq: String(cfg?.groq || "").trim().slice(0, 300),
+    openrouter: String(cfg?.openrouter || "").trim().slice(0, 300),
+    grok: String(cfg?.grok || "").trim().slice(0, 300),
+    openai: String(cfg?.openai || "").trim().slice(0, 300),
+    updatedAt: new Date().toISOString()
+  };
+  await setDoc(doc(db, "adminSecrets", "aiConfig"), payload);
+  localStorage.setItem(AI_CFG_KEY, JSON.stringify(payload));
+  if (!silent) showToast("☁️ הגדרות ומפתחות ה-AI נשמרו בענן בהצלחה!", "success");
+  return true;
+}
+
+function subscribeToAdminSecrets() {
+  if (!db || !state.isAdmin) return;
+  if (state.unsubAdminSecrets) state.unsubAdminSecrets();
+  state.unsubAdminSecrets = onSnapshot(doc(db, "adminSecrets", "aiConfig"), (snap) => {
+    if (snap.exists()) {
+      const d = snap.data() || {};
+      const synced = {
+        provider: d.provider || "auto",
+        gemini: (d.gemini || "").trim(),
+        groq: (d.groq || "").trim(),
+        openrouter: (d.openrouter || "").trim(),
+        grok: (d.grok || "").trim(),
+        openai: (d.openai || "").trim()
+      };
+      localStorage.setItem(AI_CFG_KEY, JSON.stringify(synced));
+      populateAiSettingsUi();
+    } else {
+      // העלאה ראשונית אוטומטית אם כבר הזנת מפתחות בדפדפן הזה בעבר
+      const localCfg = getAiConfig();
+      if (localCfg.gemini || localCfg.groq || localCfg.openrouter || localCfg.grok || localCfg.openai) {
+        saveAiConfigToCloud(localCfg, true).catch(() => {});
+      }
+    }
+  }, (err) => {
+    console.warn("adminSecrets snapshot error:", err.message);
+  });
+}
+
 function populateAiSettingsUi() {
   const cfg = getAiConfig();
   if ($("ai-provider-select")) $("ai-provider-select").value = cfg.provider;
@@ -1021,10 +1067,14 @@ function initFirebase() {
       if (state.isAdmin) {
         closeModal("admin-login-modal");
         subscribeToLeads();
+        subscribeToAdminSecrets();
       } else {
         if (state.unsubLeads) { state.unsubLeads(); state.unsubLeads = null; }
+        if (state.unsubAdminSecrets) { state.unsubAdminSecrets(); state.unsubAdminSecrets = null; }
         state.leads = [];
         if (user && !state.isAdmin) {
+          localStorage.removeItem(AI_CFG_KEY);
+          populateAiSettingsUi();
           const warn = $("admin-login-warning");
           if (warn) {
             warn.style.display = "block";
@@ -2116,6 +2166,9 @@ async function saveAllConfigToCloud() {
   setCloudStatus("syncing", "שומר את כל השינויים...");
   try {
     await setDoc(doc(db, "siteConfig", "main"), state.draftConfig);
+    if ($("ai-provider-select")) {
+      await saveAiConfigToCloud(saveAiConfigFromUi(), true);
+    }
     if (Array.isArray(state.draftProjects)) {
       for (let i = 0; i < state.draftProjects.length; i++) {
         const p = state.draftProjects[i];
@@ -2386,9 +2439,11 @@ function setupEventListeners() {
   if ($("google-admin-login-btn")) $("google-admin-login-btn").onclick = handleGoogleAdminLogin;
   if ($("admin-logout-btn")) {
     $("admin-logout-btn").onclick = async () => {
+      localStorage.removeItem(AI_CFG_KEY);
+      populateAiSettingsUi();
       if (auth) await signOut(auth);
       closeModal("admin-studio-modal");
-      showToast("התנתקת ממצב הניהול");
+      showToast("התנתקת ממצב הניהול והמפתחות נוקו מהמכשיר");
     };
   }
 
@@ -2470,14 +2525,23 @@ function setupEventListeners() {
 
   // AI settings & sandbox
   if ($("ai-save-keys-btn")) {
-    $("ai-save-keys-btn").onclick = () => {
-      saveAiConfigFromUi();
-      showToast("✅ הגדרות ומפתחות ה-AI נשמרו בדפדפן שלך בלבד", "success");
+    $("ai-save-keys-btn").onclick = async () => {
+      const btn = $("ai-save-keys-btn");
+      btn.disabled = true;
+      try {
+        const cfg = saveAiConfigFromUi();
+        await saveAiConfigToCloud(cfg);
+      } catch (err) {
+        showToast(`❌ השמירה לענן נכשלה (וודא שעדכנת את חוקי Firestore): ${err.message}`, "error");
+      } finally {
+        btn.disabled = false;
+      }
     };
   }
   if ($("ai-test-btn")) {
     $("ai-test-btn").onclick = async () => {
-      saveAiConfigFromUi();
+      const cfg = saveAiConfigFromUi();
+      saveAiConfigToCloud(cfg, true).catch(() => {});
       const status = $("ai-test-status");
       status.textContent = "⏳ בודק חיבור...";
       status.style.color = "var(--text-muted)";
@@ -2598,6 +2662,7 @@ function setupEventListeners() {
         if (parsed.aiConfig && typeof parsed.aiConfig === "object") {
           localStorage.setItem(AI_CFG_KEY, JSON.stringify(parsed.aiConfig));
           populateAiSettingsUi();
+          await saveAiConfigToCloud(parsed.aiConfig, true);
         }
         if (parsed.theme === "dark" || parsed.theme === "light") {
           localStorage.setItem("avi_theme", parsed.theme);
