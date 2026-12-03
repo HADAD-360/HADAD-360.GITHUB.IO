@@ -88,6 +88,10 @@
       </nav>
 
       <div class="header-actions">
+        <button type="button" id="header-share-btn" class="btn btn-outline btn-sm btn-header-share" title="שתף את האתר" aria-label="שתף את האתר">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <span class="share-label">שתף</span>
+        </button>
         <button type="button" id="header-install-btn" class="icon-toggle-btn header-install-btn" title="התקן אפליקציה" aria-label="התקן אפליקציה">📲</button>
         <button type="button" id="theme-toggle-btn" class="icon-toggle-btn" title="החלף מצב יום/לילה" aria-label="החלף מצב תצוגה">🌙</button>
         <a id="header-phone-btn" href="tel:0532120390" class="btn btn-navy btn-sm btn-header-phone">
@@ -110,6 +114,10 @@
           <div class="hero-top-badges">
             <div class="hero-badge" id="hero-badge">מקצועיות • אמינות • תוצאה</div>
             <button type="button" id="install-pwa-btn" class="install-pwa-btn">⬇️ התקן אפליקציה</button>
+            <button type="button" id="hero-share-btn" class="hero-share-btn">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+              <span>שתף את האתר</span>
+            </button>
           </div>
           <h1 id="hero-headline">שיפוצים, השבחה ואחזקת מבנים ברמת גימור גבוהה</h1>
           <p class="hero-desc" id="hero-description"></p>
@@ -122,8 +130,6 @@
             <a id="hero-secondary-cta" href="#projects" class="btn btn-outline-light btn-lg">צפייה בעבודות מהשטח</a>
           </div>
           <a id="hero-phone-link" href="tel:0532120390" class="hero-phone-direct">
-            מעדיפים לדבר ישירות? חייגו לאבי: <strong id="hero-phone-num">053-2120390</strong>
-          </a>
         </div>
 
         <div>
@@ -347,6 +353,9 @@
   <div class="mobile-sticky-bar" aria-label="יצירת קשר מהירה">
     <a id="mobile-call-btn" href="tel:0532120390" class="btn btn-navy">📞 חייגו עכשיו</a>
     <a id="mobile-wa-btn" href="https://wa.me/972532120390" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp">💬 וואטסאפ</a>
+    <button type="button" id="mobile-share-btn" class="btn btn-outline mobile-share-btn" aria-label="שתף את האתר" title="שתף את האתר">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+    </button>
   </div>
 
   <!-- Lightbox -->
@@ -393,9 +402,10 @@
       <div class="modal-body">
         <div class="admin-tabs" role="tablist">
           <button type="button" class="admin-tab-btn active" data-admin-tab="panel-projects">🖼️ עבודות ותמונות</button>
-          <button type="button" class="admin-tab-btn" data-admin-tab="panel-business">👤 פרטים אישיים ופתיחה</button>
-          <button type="button" class="admin-tab-btn" data-admin-tab="panel-services">🔧 שירותים ונתונים</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-business">👤 פרטים, פתיחה ומלל כללי</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-services">🔧 שירותים, שלבים ויתרונות</button>
           <button type="button" class="admin-tab-btn" data-admin-tab="panel-trust">⭐ המלצות ושאלות</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-ai">✨ עוזר AI</button>
           <button type="button" class="admin-tab-btn" data-admin-tab="panel-leads">📩 פניות לקוחות <span id="tab-leads-count" class="badge-pill" hidden>0</span></button>
           <button type="button" class="admin-tab-btn" data-admin-tab="panel-backup">💾 גיבוי</button>
         </div>
@@ -444,6 +454,15 @@
               <div class="form-group"><label>פייסבוק (אופציונלי)</label><input id="ed-facebookUrl" dir="ltr"></div>
               <div class="form-group"><label>אינסטגרם (אופציונלי)</label><input id="ed-instagramUrl" dir="ltr"></div>
             </div>
+            <div class="form-row">
+              <div class="form-group"><label>שם האתר בלשונית הדפדפן</label><input id="ed-siteTitle" placeholder="HADAD-360"></div>
+              <div class="form-group"><label>טקסט שורה תחתונה (Footer)</label><input id="ed-footerText" placeholder="כל הזכויות שמורות"></div>
+            </div>
+            <div class="form-group"><label>הודעת וואטסאפ אוטומטית שנפתחת ללקוח</label><input id="ed-whatsappDefaultMsg" placeholder="שלום אבי, הגעתי דרך האתר ואשמח לקבל הצעת מחיר לעבודה."></div>
+            <div class="form-row">
+              <div class="form-group"><label>כותרת בעת שיתוף האתר</label><input id="ed-shareTitle" placeholder="HADAD-360 – אבי חדד שיפוצים"></div>
+              <div class="form-group"><label>הודעה בעת שיתוף האתר</label><input id="ed-shareText" placeholder="ממליץ בחום על אבי חדד לשיפוצים, גבס, צבע, אינסטלציה ועבודות חוץ!"></div>
+            </div>
             <div class="form-group">
               <label>כתובת Formspree (אופציונלי — אם רוצים גם עותק למייל אוטומטית בנוסף לתיבת הפניות בענן)</label>
               <input id="ed-formspreeEndpoint" dir="ltr" placeholder="https://formspree.io/f/xxxxxx">
@@ -451,7 +470,11 @@
           </div>
 
           <div class="editor-card">
-            <h4 style="margin:0 0 12px;">אזור פתיחה עליון (Hero)</h4>
+            <div class="editor-card-head">
+              <h4 style="margin:0;">אזור פתיחה עליון (Hero)</h4>
+              <button type="button" id="ai-polish-hero-btn" class="btn btn-ai btn-xs">✨ שפר כותרת ותיאור עם AI</button>
+            </div>
+            <div class="form-group"><label>שורת קריאה לחיוג מתחת לכפתורים</label><input id="ed-hero-phonePrompt" placeholder="מעדיפים לדבר ישירות? חייגו לאבי:"></div>
             <div class="form-group"><label>תגית עליונה</label><input id="ed-hero-badge"></div>
             <div class="form-group"><label>כותרת ראשית</label><input id="ed-hero-headline"></div>
             <div class="form-group"><label>תיאור</label><textarea id="ed-hero-description" rows="3"></textarea></div>
@@ -523,6 +546,95 @@
           <div id="admin-faqs-list"></div>
         </div>
 
+        <!-- AI Assistant Panel -->
+        <div class="admin-panel" id="panel-ai">
+          <div class="editor-card">
+            <h4 style="margin:0 0 8px;">✨ הגדרות מנועי AI חינמיים (בלי מנוי)</h4>
+            <p style="margin:0 0 14px;color:var(--text-muted);font-size:0.88rem;">
+              המערכת תומכת במספר מנועים חינמיים במקביל עם גיבוי אוטומטי. המפתחות נשמרים <strong>בדפדפן שלך בלבד</strong> (לא עולים לענן).
+              גם בלי להכניס מפתח — פועל גיבוי חינמי אוטומטי. הכנסת מפתח חינמי מ-Google Gemini או Groq מאיצה פי 5 ומאפשרת ל-AI <strong>לראות את התמונות שהעלית</strong> ולתאר אותן לבד.
+            </p>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="ai-provider-select">מנוע ראשי מועדף</label>
+                <select id="ai-provider-select">
+                  <option value="auto">🔄 אוטומטי (מנסה את כל הזמינים בגיבוי)</option>
+                  <option value="gemini">🔹 Google Gemini (חינמי + קורא תמונות!)</option>
+                  <option value="groq">⚡ Groq – Llama 3.3 (חינמי ומהיר מאוד)</option>
+                  <option value="openrouter">🌐 OpenRouter (מודלים חינמיים)</option>
+                  <option value="grok">✖️ xAI Grok (אם יש מפתח)</option>
+                  <option value="openai">💬 ChatGPT / OpenAI (אם יש מפתח)</option>
+                  <option value="free">🆓 חינמי ללא מפתח (Pollinations)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="ai-key-gemini">מפתח Google Gemini (<a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--gold);text-decoration:underline;">הפקה חינם</a>)</label>
+                <input type="password" id="ai-key-gemini" dir="ltr" placeholder="AIza...">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="ai-key-groq">מפתח Groq (<a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style="color:var(--gold);text-decoration:underline;">הפקה חינם</a>)</label>
+                <input type="password" id="ai-key-groq" dir="ltr" placeholder="gsk_...">
+              </div>
+              <div class="form-group">
+                <label for="ai-key-openrouter">מפתח OpenRouter (<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" style="color:var(--gold);text-decoration:underline;">הפקה חינם</a>)</label>
+                <input type="password" id="ai-key-openrouter" dir="ltr" placeholder="sk-or-...">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="ai-key-grok">מפתח xAI Grok (אופציונלי)</label>
+                <input type="password" id="ai-key-grok" dir="ltr" placeholder="xai-...">
+              </div>
+              <div class="form-group">
+                <label for="ai-key-openai">מפתח ChatGPT / OpenAI (אופציונלי)</label>
+                <input type="password" id="ai-key-openai" dir="ltr" placeholder="sk-...">
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+              <button type="button" id="ai-save-keys-btn" class="btn btn-navy btn-sm">💾 שמור הגדרות AI בדפדפן</button>
+              <button type="button" id="ai-test-btn" class="btn btn-outline btn-sm">🔍 בדוק חיבור AI</button>
+              <span id="ai-test-status" style="font-size:0.86rem;font-weight:700;"></span>
+            </div>
+          </div>
+
+          <div class="editor-card">
+            <h4 style="margin:0 0 8px;">✍️ כתיבה וניסוח חופשי עם AI</h4>
+            <p style="margin:0 0 12px;color:var(--text-muted);font-size:0.88rem;">כתוב כמה מילים בקצרה (למשל על עבודה, ביקורת מלקוח או מידע כללי על אבי) וה-AI יהפוך את זה למלל שיווקי אמין בעברית.</p>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="ai-sandbox-type">לאיזה צורך לנסח?</label>
+                <select id="ai-sandbox-type">
+                  <option value="project">תיאור עבודה לגלריה</option>
+                  <option value="testimonial">ניסוח המלצת לקוח מרוצה</option>
+                  <option value="service">תיאור שירות לאתר</option>
+                  <option value="about">טקסט כללי / אודות / פתיחה</option>
+                  <option value="faq">תשובה לשאלה נפוצה</option>
+                  <option value="whatsapp">הודעת פרסום / שיתוף לוואטסאפ</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="ai-sandbox-tone">סגנון כתיבה</label>
+                <select id="ai-sandbox-tone">
+                  <option value="מקצועי, אמין וישיר בגובה העיניים">מקצועי ואמין בגובה העיניים</option>
+                  <option value="שיווקי ומשכנע שמניע ליצור קשר">שיווקי ומשכנע</option>
+                  <option value="קצר ותמציתי">קצר ותמציתי</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="ai-sandbox-input">המידע הגולמי שלך</label>
+              <textarea id="ai-sandbox-input" rows="3" placeholder="לדוגמה: עשינו דק עץ אורן בגינה בפתח תקווה סביב עץ זית, לקח יומיים, הלקוח היה ממש מרוצה מהניקיון ומהמחיר..."></textarea>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+              <button type="button" id="ai-sandbox-run-btn" class="btn btn-ai btn-sm">✨ נסח עבורי עם AI</button>
+              <button type="button" id="ai-sandbox-copy-btn" class="btn btn-outline btn-sm" hidden>📋 העתק תוצאה</button>
+            </div>
+            <textarea id="ai-sandbox-output" class="ai-output-box" rows="4" placeholder="התוצאה המנוסחת תופיע כאן..." hidden></textarea>
+          </div>
+        </div>
+
         <!-- Leads Inbox Panel -->
         <div class="admin-panel" id="panel-leads">
           <p style="margin-top:0;color:var(--text-muted);font-size:0.92rem;">כל פנייה שמתקבלת מהטופס באתר מופיעה כאן בזמן אמת (נגיש למנהלים בלבד).</p>
@@ -565,6 +677,29 @@
       <div class="modal-body" id="pwa-install-guide-body" style="line-height:1.7;"></div>
       <div class="modal-footer" style="justify-content:flex-end;">
         <button type="button" class="btn btn-primary btn-sm" data-close-modal="pwa-install-modal">הבנתי, תודה</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Share Modal -->
+  <div class="modal-backdrop" id="share-modal" role="dialog" aria-modal="true" aria-label="שיתוף האתר">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>📤 שיתוף HADAD-360</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="share-modal" aria-label="סגור">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin-top:0;color:var(--text-muted);font-size:0.93rem;">שלחו את כרטיס הביקור והעבודות של אבי חדד לחברים, משפחה או לקבוצות בלחיצה אחת:</p>
+        <div class="share-url-box">
+          <input type="text" id="share-url-input" readonly dir="ltr" aria-label="קישור האתר">
+          <button type="button" id="share-copy-btn" class="btn btn-primary btn-sm">📋 העתק</button>
+        </div>
+        <div class="share-grid">
+          <a id="share-wa-link" href="#" target="_blank" rel="noopener noreferrer" class="share-option-btn share-wa">💬 וואטסאפ</a>
+          <a id="share-tg-link" href="#" target="_blank" rel="noopener noreferrer" class="share-option-btn share-tg">✈️ טלגרם</a>
+          <a id="share-fb-link" href="#" target="_blank" rel="noopener noreferrer" class="share-option-btn share-fb">📘 פייסבוק</a>
+          <a id="share-mail-link" href="#" class="share-option-btn share-mail">✉️ מייל</a>
+        </div>
       </div>
     </div>
   </div>
