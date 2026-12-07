@@ -104,6 +104,13 @@ function mergeCmsConfig(parsedCms = {}) {
     navLinks: mergedNav,
     visibility: { ...baseCms.visibility, ...(src.visibility || {}) },
     theme: { ...baseCms.theme, ...(src.theme || {}) },
+    floatingWa: {
+      bgColor: "#25D366",
+      label: "שלח הודעה בוואטסאפ לאבי חדד",
+      customIcon: "",
+      ...(baseCms.floatingWa || {}),
+      ...(src.floatingWa || {})
+    },
     textOverrides: { ...(baseCms.textOverrides || {}), ...(src.textOverrides || {}) },
     customCode: { ...baseCms.customCode, ...(src.customCode || {}) }
   };
@@ -593,7 +600,30 @@ function applyCmsToDom() {
   setHidden($("faq"), v.showFaq === false);
   setHidden($("contact"), v.showContact === false);
   setHidden(document.querySelector(".hero-media"), v.showHeroShowcase === false);
-  setHidden($("floating-wa"), v.showFloatingWa === false);
+  const waBtn = $("floating-wa");
+  setHidden(waBtn, v.showFloatingWa === false);
+  if (waBtn) {
+    const fw = cms.floatingWa || {};
+    if (!waBtn.dataset.defaultSvg) {
+      const origSvg = waBtn.querySelector(":scope > svg");
+      if (origSvg) waBtn.dataset.defaultSvg = origSvg.outerHTML;
+    }
+    waBtn.style.background = fw.bgColor || "";
+    const ariaTxt = (fw.label || "שלח הודעה בוואטסאפ").trim();
+    waBtn.setAttribute("aria-label", ariaTxt);
+    waBtn.setAttribute("title", ariaTxt);
+
+    waBtn.querySelectorAll(":scope > svg, :scope > img.floating-wa-custom-img").forEach((n) => n.remove());
+    if (fw.customIcon && fw.customIcon.trim()) {
+      const img = document.createElement("img");
+      img.src = fw.customIcon.trim();
+      img.alt = "";
+      img.className = "floating-wa-custom-img";
+      waBtn.prepend(img);
+    } else if (waBtn.dataset.defaultSvg) {
+      waBtn.insertAdjacentHTML("afterbegin", waBtn.dataset.defaultSvg);
+    }
+  }
   ["header-share-btn", "hero-share-btn", "mobile-share-btn", "footer-share-btn"].forEach((id) => {
     setHidden($(id), v.showShareBtns === false);
   });
@@ -1517,7 +1547,7 @@ function openDirectTextOverrideDrawer(el, title = "עריכת טקסט ישיר�
       label: "טקסט חדש (השאר ריק לאיפוס לברירת המחדל)",
       type: "textarea",
       rows: 2,
-      get: () => cms.textOverrides?.[key] ?? el.textContent.trim(),
+      get: () => cms.textOverrides?.[key] ?? el.dataset.cmsDefaultText ?? el.textContent.replace(/✏️/g, "").trim(),
       set: (v) => {
         const c = ensureCms();
         if (v.trim()) c.textOverrides[key] = v.trim();
@@ -1592,7 +1622,52 @@ function resolveLiveObjectMenu(rawEl) {
     };
   }
 
-  // 2. פריט בתפריט הניווט
+  // 1.5 כפתור וואטסאפ צף בפינה השמאלית התחתונה
+  const floatingWa = rawEl.closest("#floating-wa");
+  if (floatingWa) {
+    return {
+      el: floatingWa,
+      title: "💬 אייקון וואטסאפ צף",
+      sub: "מספר, הודעה מוכנה, צבע, אייקון והצגה/הסתרה",
+      actions: [
+        { icon: "✏️", label: "ערוך הגדרות, צבע ואייקון הוואטסאפ", primary: true, run: () => openFloatingWaLiveEdit(floatingWa) },
+        {
+          icon: "↩️", label: "החזר לעיצוב ואייקון וואטסאפ המקורי",
+          run: () => {
+            ensureCms().floatingWa = { bgColor: "#25D366", label: "שלח הודעה בוואטסאפ לאבי חדד", customIcon: "" };
+            quickSaveConfigNow("↩️ כפתור הוואטסאפ הוחזר לברירת המחדל");
+          }
+        },
+        { sep: true },
+        {
+          icon: "👁️", label: "הסתר אייקון וואטסאפ צף", danger: true,
+          run: () => { ensureCms().visibility.showFloatingWa = false; quickSaveConfigNow("👁️ כפתור הוואטסאפ הצף הוסתר (ניתן להחזיר בסטודיו ← עיצוב)"); }
+        }
+      ]
+    };
+  }
+
+  // 1.6 כפתורי טלפון ווואטסאפ בסרגל העליון
+  const hdrPhone = rawEl.closest("#header-phone-btn");
+  if (hdrPhone) {
+    return {
+      el: hdrPhone,
+      title: "📞 כפתור חיוג בסרגל העליון",
+      sub: state.config.business.phoneDisplay || "",
+      actions: [{ icon: "✏️", label: "ערוך טקסט ומספר טלפון", primary: true, run: triggerPencil(hdrPhone) }]
+    };
+  }
+  const hdrWa = rawEl.closest("#header-wa-btn");
+  if (hdrWa) {
+    return {
+      el: hdrWa,
+      title: "💬 כפתור וואטסאפ בסרגל העליון",
+      sub: state.config.business.whatsappNumber || "",
+      actions: [{ icon: "✏️", label: "ערוך כיתוב, מספר והודעה מוכנה", primary: true, run: triggerPencil(hdrWa) }]
+    };
+  }
+
+  // 2. פריט בתפריט הניווט או כל התפריט העליון
   const navLink = rawEl.closest(".main-nav a[href^='#'], .footer-links a[href^='#']");
   if (navLink) {
     const secKey = navLink.getAttribute("href").slice(1);
@@ -1600,7 +1675,7 @@ function resolveLiveObjectMenu(rawEl) {
     return {
       el: navLink,
       title: `🧭 קישור תפריט: ${cur.label}`,
-      sub: "עריכת שם או הסתרה מהתפריט",
+      sub: "עריכת שם, הסתרה או עריכת כל התפריט",
       actions: [
         {
           icon: "✏️", label: "ערוך שם הקישור בתפריט", primary: true,
@@ -1609,11 +1684,21 @@ function resolveLiveObjectMenu(rawEl) {
             fields: [{ label: "שם בתפריט", get: () => ensureCms().navLinks[secKey].label, set: (v) => ensureCms().navLinks[secKey].label = v }]
           })
         },
+        { icon: "🧭", label: "ערוך את כל התפריט העליון בבת אחת", run: () => openTopNavLiveEdit($("main-nav")) },
         {
           icon: "👁️", label: "הסתר קישור זה מהתפריט", danger: true,
           run: () => { ensureCms().navLinks[secKey].visible = false; quickSaveConfigNow("👁️ הקישור הוסתר מהתפריט (ניתן להחזיר בלשונית עיצוב)"); }
         }
       ]
+    };
+  }
+  const mainNav = rawEl.closest("#main-nav");
+  if (mainNav) {
+    return {
+      el: mainNav,
+      title: "🧭 תפריט הניווט העליון",
+      sub: "שמות והצגה/הסתרה של כל הקישורים",
+      actions: [{ icon: "✏️", label: "ערוך את כל פריטי התפריט", primary: true, run: () => openTopNavLiveEdit(mainNav) }]
     };
   }
 
@@ -1963,6 +2048,45 @@ function mountLiveEditPencils() {
     ]
   }));
 
+  // 1.2 תפריט הניווט העליון + כפתורי הסרגל העליון + אייקון וואטסאפ צף
+  attachLivePencil($("main-nav"), "תפריט ניווט עליון", (el) => openTopNavLiveEdit(el));
+  attachLivePencil($("header-phone-btn"), "כפתור חיוג עליון", (el) => openLiveEditDrawer({
+    el, title: "עריכת כפתור חיוג בסרגל העליון", type: "config",
+    fields: [
+      {
+        label: "מילה לפני המספר (לדוגמה: חייגו)",
+        get: () => ensureCms().textOverrides?.hdrPhoneLabel ?? "חייגו",
+        set: (v) => { const c = ensureCms(); if (v.trim()) c.textOverrides.hdrPhoneLabel = v.trim(); else delete c.textOverrides.hdrPhoneLabel; }
+      },
+      {
+        label: "מספר טלפון", dir: "ltr",
+        get: () => state.config.business.phoneDisplay,
+        set: (v) => { state.config.business.phoneDisplay = v; state.config.business.phoneClean = v.replace(/\D/g, ""); }
+      }
+    ]
+  }));
+  attachLivePencil($("header-wa-btn"), "כפתור וואטסאפ עליון", (el) => openLiveEditDrawer({
+    el, title: "עריכת כפתור וואטסאפ בסרגל העליון", type: "config",
+    fields: [
+      {
+        label: "כיתוב הכפתור",
+        get: () => ensureCms().textOverrides?.hdrWaText ?? "וואטסאפ",
+        set: (v) => { const c = ensureCms(); if (v.trim()) c.textOverrides.hdrWaText = v.trim(); else delete c.textOverrides.hdrWaText; }
+      },
+      {
+        label: "מספר וואטסאפ (972 בלי +)", dir: "ltr",
+        get: () => state.config.business.whatsappNumber,
+        set: (v) => state.config.business.whatsappNumber = v.replace(/\D/g, "")
+      },
+      {
+        label: "הודעה מוכנה שנפתחת ללקוח", type: "textarea", rows: 2,
+        get: () => state.config.business.whatsappDefaultMsg || "",
+        set: (v) => state.config.business.whatsappDefaultMsg = v
+      }
+    ]
+  }));
+  attachLivePencil($("floating-wa"), "אייקון וואטסאפ צף", (el) => openFloatingWaLiveEdit(el));
+
   // 2. אזור פתיחה עליון (Hero)
   attachLivePencil($("hero-badge"), "תגית עליונה", (el) => openLiveEditDrawer({
     el, title: "עריכת תגית עליונה", type: "config",
@@ -2174,6 +2298,75 @@ function mountLiveEditPencils() {
   }));
 }
 
+function openTopNavLiveEdit(el) {
+  const navOrder = [
+    ["services", "קישור 1 (שירותים)"],
+    ["projects", "קישור 2 (עבודות)"],
+    ["process", "קישור 3 (איך עובדים)"],
+    ["testimonials", "קישור 4 (המלצות)"],
+    ["faq", "קישור 5 (שאלות נפוצות)"],
+    ["contact", "קישור 6 (יצירת קשר)"]
+  ];
+  openLiveEditDrawer({
+    el,
+    title: "עריכת תפריט הניווט העליון",
+    type: "config",
+    fields: navOrder.map(([k, lbl]) => ({
+      type: "toggle-text",
+      label: lbl,
+      getChecked: () => ensureCms().navLinks?.[k]?.visible !== false,
+      setChecked: (checked) => { ensureCms().navLinks[k].visible = checked; },
+      get: () => ensureCms().navLinks?.[k]?.label || "",
+      set: (val) => { ensureCms().navLinks[k].label = val; }
+    }))
+  });
+}
+
+function openFloatingWaLiveEdit(el) {
+  openLiveEditDrawer({
+    el,
+    title: "עריכת אייקון הוואטסאפ הצף (פינה שמאלית למטה)",
+    type: "config",
+    fields: [
+      {
+        type: "checkbox",
+        label: "הצג כפתור וואטסאפ צף באתר",
+        get: () => ensureCms().visibility?.showFloatingWa !== false,
+        set: (v) => { ensureCms().visibility.showFloatingWa = Boolean(v); }
+      },
+      {
+        label: "מספר וואטסאפ (972 בלי +)", dir: "ltr",
+        get: () => state.config.business.whatsappNumber,
+        set: (v) => { state.config.business.whatsappNumber = v.replace(/\D/g, ""); }
+      },
+      {
+        label: "הודעה מוכנה שנפתחת ללקוח בלחיצה", type: "textarea", rows: 2,
+        get: () => state.config.business.whatsappDefaultMsg || "",
+        set: (v) => { state.config.business.whatsappDefaultMsg = v; }
+      },
+      {
+        label: "כיתוב מרחף (Tooltip) על האייקון",
+        get: () => ensureCms().floatingWa?.label || "שלח הודעה בוואטסאפ לאבי חדד",
+        set: (v) => { ensureCms().floatingWa.label = v; }
+      },
+      {
+        type: "color",
+        label: "צבע רקע הכפתור",
+        get: () => ensureCms().floatingWa?.bgColor || "#25D366",
+        set: (v) => { ensureCms().floatingWa.bgColor = v; }
+      },
+      {
+        type: "image",
+        allowReset: true,
+        resetLabel: "↩️ אייקון וואטסאפ מקורי",
+        label: "תמונת אייקון מותאמת (אופציונלי — ריק = אייקון וואטסאפ המקורי)",
+        get: () => ensureCms().floatingWa?.customIcon || "",
+        set: (v) => { ensureCms().floatingWa.customIcon = v; }
+      }
+    ]
+  });
+}
+
 function openProjectLiveEdit(el, proj) {
   openLiveEditDrawer({
     el,
@@ -2231,14 +2424,16 @@ function openLiveEditDrawer(spec) {
     const group = document.createElement("div");
     group.className = "form-group";
     if (f.type === "image") {
+      const curSrc = f.get() || "";
       group.innerHTML = `
         <label>${escapeHtml(f.label)}</label>
-        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
-          <img class="editor-thumb" style="width:96px;height:72px;" src="${escapeHtml(f.get() || "./icon.svg")}" alt="" onerror="this.src='./icon.svg'">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <img class="editor-thumb" style="width:84px;height:64px;${curSrc ? "" : "opacity:0.45;"}" src="${escapeHtml(curSrc || "./icon.svg")}" alt="" onerror="this.src='./icon.svg'">
           <label class="btn btn-outline btn-xs">
-            📸 בחר תמונה חדשה מהמכשיר
+            📸 בחר תמונה מהמכשיר
             <input type="file" accept="image/*" hidden>
           </label>
+          ${f.allowReset ? `<button type="button" class="btn btn-outline btn-xs" data-reset-img>${escapeHtml(f.resetLabel || "↩️ איפוס למקורי")}</button>` : ""}
         </div>`;
       const thumb = group.querySelector("img");
       const fileInp = group.querySelector('input[type="file"]');
@@ -2249,13 +2444,46 @@ function openLiveEditDrawer(spec) {
           const compressed = await compressImageForFirestore(file, 1100, 480000);
           f.set(compressed);
           thumb.src = compressed;
+          thumb.style.opacity = "1";
           renderAllPublicSections();
           showToast("👁️ התמונה עודכנה בתצוגה החיה — לחץ 'שמור ופרסם לענן'", "success");
         } catch {
           showToast("❌ שגיאה בעיבוד התמונה", "error");
         }
       };
+      group.querySelector("[data-reset-img]")?.addEventListener("click", () => {
+        f.set("");
+        thumb.src = "./icon.svg";
+        thumb.style.opacity = "0.45";
+        renderAllPublicSections();
+      });
       inputRefs[idx] = fileInp;
+    } else if (f.type === "checkbox") {
+      group.innerHTML = `<label class="studio-check-label"><input type="checkbox"> <span>${escapeHtml(f.label)}</span></label>`;
+      const cb = group.querySelector('input[type="checkbox"]');
+      cb.checked = Boolean(f.get());
+      cb.onchange = () => { f.set(cb.checked); renderAllPublicSections(); };
+      inputRefs[idx] = cb;
+    } else if (f.type === "color") {
+      group.innerHTML = `<label class="studio-color-box"><span>${escapeHtml(f.label)}</span><input type="color"></label>`;
+      const col = group.querySelector('input[type="color"]');
+      col.value = f.get() || "#25D366";
+      col.oninput = () => { f.set(col.value); renderAllPublicSections(); };
+      inputRefs[idx] = col;
+    } else if (f.type === "toggle-text") {
+      group.innerHTML = `
+        <label>${escapeHtml(f.label)}</label>
+        <div class="live-toggle-text-row">
+          <label><input type="checkbox"> הצג</label>
+          <input type="text">
+        </div>`;
+      const cb = group.querySelector('input[type="checkbox"]');
+      const inp = group.querySelector('input[type="text"]');
+      cb.checked = Boolean(f.getChecked());
+      inp.value = f.get() ?? "";
+      cb.onchange = () => { f.setChecked(cb.checked); renderAllPublicSections(); };
+      inp.oninput = () => { f.set(inp.value); renderAllPublicSections(); };
+      inputRefs[idx] = inp;
     } else {
       const tag = f.type === "textarea" ? `<textarea rows="${f.rows || 2}"></textarea>` : `<input type="text">`;
       group.innerHTML = `<label>${escapeHtml(f.label)}</label>${tag}`;
@@ -3093,6 +3321,24 @@ function renderAdminDesignEditor() {
     </div>
 
     <div class="editor-card">
+      <div class="editor-card-head">
+        <h4 style="margin:0;">💬 עיצוב אייקון הוואטסאפ הצף (פינה שמאלית למטה)</h4>
+        <button type="button" id="ed-reset-fwa-btn" class="btn btn-outline btn-xs">↩️ איפוס למקורי</button>
+      </div>
+      <div class="form-row">
+        <label class="studio-color-box"><span>צבע הכפתור הצף</span><input type="color" id="ed-fwa-color" value="${escapeHtml(cms.floatingWa?.bgColor || "#25D366")}"></label>
+        <div class="form-group" style="margin-bottom:0;">
+          <label>כיתוב מרחף (Tooltip)</label>
+          <input id="ed-fwa-label" value="${escapeHtml(cms.floatingWa?.label || "שלח הודעה בוואטסאפ לאבי חדד")}">
+        </div>
+      </div>
+      <div class="form-group" style="margin-top:10px;margin-bottom:0;">
+        <label>קישור לאייקון מותאם (ריק = אייקון וואטסאפ המקורי)</label>
+        <input id="ed-fwa-icon" dir="ltr" placeholder="ריק = אייקון וואטסאפ המקורי" value="${escapeHtml(cms.floatingWa?.customIcon || "")}">
+      </div>
+    </div>
+
+    <div class="editor-card">
       <div class="editor-card-head" style="margin-bottom:0;">
         <span>🎯 טקסטים ותוויות שנערכו בלחיצה ישירה: <strong>${Object.keys(cms.textOverrides || {}).length}</strong></span>
         <button type="button" id="ed-clear-overrides-btn" class="btn btn-danger-soft btn-xs">↩️ אפס שינויי טקסט חופשי</button>
@@ -3127,6 +3373,11 @@ function renderAdminDesignEditor() {
       fontScale: Number($("ed-font-scale")?.value) || 100,
       customCss: $("ed-custom-css")?.value || ""
     };
+    cms.floatingWa = {
+      bgColor: $("ed-fwa-color")?.value || "#25D366",
+      label: ($("ed-fwa-label")?.value || "").trim() || "שלח הודעה בוואטסאפ לאבי חדד",
+      customIcon: ($("ed-fwa-icon")?.value || "").trim()
+    };
     if ($("ed-rad-val")) $("ed-rad-val").textContent = `${cms.theme.radius}px`;
     if ($("ed-font-val")) $("ed-font-val").textContent = `${cms.theme.fontScale}%`;
     applyCmsTheme(cms.theme);
@@ -3146,6 +3397,11 @@ function renderAdminDesignEditor() {
   $("ed-reset-theme-btn").onclick = () => {
     cms.theme = structuredClone(DEFAULT_SITE_CONFIG.cms.theme);
     applyCmsTheme(cms.theme);
+    markStudioDirty(true);
+    renderAdminDesignEditor();
+  };
+  $("ed-reset-fwa-btn").onclick = () => {
+    cms.floatingWa = { bgColor: "#25D366", label: "שלח הודעה בוואטסאפ לאבי חדד", customIcon: "" };
     markStudioDirty(true);
     renderAdminDesignEditor();
   };
