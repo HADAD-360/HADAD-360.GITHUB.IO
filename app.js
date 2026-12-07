@@ -1400,7 +1400,8 @@ function setLiveEditMode(enabled) {
   if (next && !was) {
     state.liveSessionSnapshot = {
       config: structuredClone(state.config),
-      projects: structuredClone(state.projects)
+      projects: structuredClone(state.projects),
+      cloudProjects: structuredClone(state.cloudProjects)
     };
     state.liveSessionDirty = false;
     state.clickTextEditEnabled = true;
@@ -1435,10 +1436,19 @@ function setLiveEditMode(enabled) {
 }
 
 async function finishLiveEditAndSave() {
+  if (!state.isAdmin || !state.liveEditMode) {
+    setLiveEditMode(false);
+    return;
+  }
   if (!$("live-edit-drawer")?.hidden && $("live-edit-save-btn")) {
     await $("live-edit-save-btn").onclick?.();
   }
   if (db && state.isAdmin) {
+    const bytes = new Blob([JSON.stringify(state.config)]).size;
+    if (bytes > 980000) {
+      showToast("⚠️ הגדרות האתר חורגות ממגבלת 1MB בענן (לרוב בגלל תמונה כבדה) — הקטן תמונה ונסה שוב.", "error");
+      return;
+    }
     try {
       await setDoc(doc(db, "siteConfig", "main"), state.config);
       setCloudStatus("online", "מסונכרן לענן ✓");
@@ -1452,12 +1462,16 @@ async function finishLiveEditAndSave() {
 }
 
 async function discardLiveEditAndExit() {
+  if (!state.isAdmin || !state.liveEditMode) {
+    setLiveEditMode(false);
+    return;
+  }
   const snap = state.liveSessionSnapshot;
   const hasDiff = Boolean(snap) && (
     state.liveSessionDirty ||
     !$("live-edit-drawer")?.hidden ||
     JSON.stringify(state.config) !== JSON.stringify(snap.config) ||
-    JSON.stringify(state.projects) !== JSON.stringify(snap.projects)
+    JSON.stringify(state.cloudProjects) !== JSON.stringify(snap.cloudProjects || [])
   );
   if (hasDiff && !confirm("לבטל את כל השינויים שעשית מאז שנכנסת למצב עריכה ולצאת ללא שמירה?")) return;
 
@@ -1468,11 +1482,19 @@ async function discardLiveEditAndExit() {
     state.projects = structuredClone(snap.projects);
     if (db && state.isAdmin && state.liveSessionDirty) {
       try {
-        await setDoc(doc(db, "siteConfig", "main"), state.config);
-        for (let i = 0; i < state.projects.length; i++) {
-          const p = state.projects[i];
-          if (!p.isAutoDetected) await persistSingleProject(p, i + 1);
-        }
+        const batch = writeBatch(db);
+        batch.set(doc(db, "siteConfig", "main"), state.config);
+        const snapIds = new Set((snap.cloudProjects || []).map((p) => String(p.id)));
+        (state.cloudProjects || []).forEach((p) => {
+          if (!snapIds.has(String(p.id))) {
+            batch.delete(doc(db, "projects", String(p.id)));
+          }
+        });
+        (snap.cloudProjects || []).forEach((p) => {
+          const { id, isAutoDetected, _dirty, ...rest } = p;
+          batch.set(doc(db, "projects", String(id)), rest);
+        });
+        await batch.commit();
       } catch (err) {
         console.warn("Discard cloud revert warning:", err);
       }
@@ -1534,6 +1556,10 @@ async function quickSaveConfigNow(msg = "✅ השינוי נשמר ופורסם!
   state.liveSessionDirty = true;
   renderAllPublicSections();
   if (db && state.isAdmin) {
+    if (new Blob([JSON.stringify(state.config)]).size > 980000) {
+      showToast("⚠️ הנתונים חורגים ממגבלת 1MB בענן — הקטן תמונות לפני שמירה.", "error");
+      return;
+    }
     try {
       await setDoc(doc(db, "siteConfig", "main"), state.config);
       setCloudStatus("online", "מסונכרן לענן ✓");
@@ -1878,9 +1904,11 @@ function initUniversalObjectEditor() {
       openDirectTextOverrideDrawer(txtTarget);
       return;
     }
-    // מונע יציאה מקרית מהאתר בלחיצה על קישורים חיצוניים/טלפון/וואטסאפ בזמן עריכה
-    if (e.target.closest("a[href]")) {
-      e.preventDefault();
+    // מונע פתיחה מקרית של טלפון/מייל/וואטסאפ בזמן עריכה, אך מאפשר גלילה לקישורי עוגן פנימיים (#)
+    const anchor = e.target.closest("a[href]");
+    if (anchor) {
+      const href = anchor.getAttribute("href") || "";
+      if (!href.startsWith("#")) e.preventDefault();
     }
   }, true);
 
@@ -3378,6 +3406,10 @@ function renderAdminJsonEditor() {
 
 async function saveAllConfigToCloud() {
   if (!db || !state.isAdmin || !state.draftConfig) return;
+  if (new Blob([JSON.stringify(state.draftConfig)]).size > 980000) {
+    showToast("⚠️ הגדרות האתר חורגות ממגבלת 1MB בענן (לרוב בגלל תמונת לוגו/פתיחה כבדה) — הקטן תמונה ונסה שוב.", "error");
+    return;
+  }
   const btn = $("save-all-config-btn");
   btn.disabled = true;
   btn.textContent = "שומר לענן...";
@@ -3744,15 +3776,27 @@ function setupEventListeners() {
     };
   }
 
-  // Admin tabs
+  // Admin tabs & global unsaved change tracker across all studio tabs
   document.querySelectorAll(".admin-tab-btn").forEach((btn) => {
     btn.onclick = () => switchAdminTab(btn.dataset.adminTab);
   });
+  const studioBody = $("admin-studio-modal")?.querySelector(".modal-body");
+  if (studioBody) {
+    const onStudioInput = (e) => {
+      const t = e.target;
+      if (!t || !t.matches("input, textarea, select")) return;
+      if (t.id === "fb-doc-sel" || t.id === "fb-doc-area" || t.id?.startsWith("ai-sandbox-")) return;
+      markStudioDirty(true);
+    };
+    studioBody.addEventListener("input", onStudioInput);
+    studioBody.addEventListener("change", onStudioInput);
+  }
 
   // Admin add / upload buttons
   if ($("admin-add-project-btn")) {
     $("admin-add-project-btn").onclick = async () => {
       if (!db || !state.isAdmin) return;
+      if (state.liveEditMode) state.liveSessionDirty = true;
       const newId = `proj-${Date.now()}`;
       await setDoc(doc(db, "projects", newId), {
         title: "עבודה חדשה", category: "שיפוצים", location: "", description: "",
