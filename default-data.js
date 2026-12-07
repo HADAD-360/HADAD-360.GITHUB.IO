@@ -118,7 +118,54 @@ export const DEFAULT_SITE_CONFIG = {
       question: "האם אתם מספקים גם את החומרים לעבודה?",
       answer: "בהחלט. ניתן לסגור עבודה כולל כל החומרים הנדרשים או עבודה בלבד כאשר הלקוח רוכש את חומרי הגמר — בהתאם למה שנוח ומשתלם יותר עבורכם."
     }
-  ]
+  ],
+  cms: {
+    brandIcon: "./icon.svg",
+    serviceLinkText: "בקשו הצעת מחיר ←",
+    announcement: {
+      enabled: false,
+      text: "",
+      tone: "gold"
+    },
+    navLinks: {
+      services: { label: "שירותים", visible: true },
+      projects: { label: "עבודות", visible: true },
+      process: { label: "איך עובדים", visible: true },
+      testimonials: { label: "המלצות", visible: true },
+      faq: { label: "שאלות נפוצות", visible: true },
+      contact: { label: "יצירת קשר", visible: true }
+    },
+    visibility: {
+      showStats: true,
+      showServices: true,
+      showProjects: true,
+      showProcess: true,
+      showWhyUs: true,
+      showTestimonials: true,
+      showFaq: true,
+      showContact: true,
+      showHeroShowcase: true,
+      showFloatingWa: true,
+      showShareBtns: true,
+      showInstallPwa: true
+    },
+    theme: {
+      gold: "#C69749",
+      navy: "#0F2138",
+      bgLight: "#FFFFFF",
+      bgDark: "#0B1320",
+      radius: 16,
+      fontScale: 100,
+      customCss: ""
+    },
+    textOverrides: {},
+    customCode: {
+      enabled: true,
+      htmlTop: "",
+      htmlBottom: "",
+      js: ""
+    }
+  }
 };
 
 export const DEFAULT_PROJECTS = [
