@@ -1,5 +1,5 @@
-// גרסה 2.1 (Instant Auto-Update + Self-Healing + Auth-Safe)
-const CACHE_NAME = 'AviHadad-Site-v2.2';
+// גרסה 2.3 (Instant Auto-Update + Self-Healing + Auth-Safe)
+const CACHE_NAME = 'AviHadad-Site-v2.3';
 
 const CORE_ASSETS = [
   './',
