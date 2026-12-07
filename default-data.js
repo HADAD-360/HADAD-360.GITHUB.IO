@@ -158,6 +158,11 @@ export const DEFAULT_SITE_CONFIG = {
       fontScale: 100,
       customCss: ""
     },
+    floatingWa: {
+      bgColor: "#25D366",
+      label: "שלח הודעה בוואטסאפ לאבי חדד",
+      customIcon: ""
+    },
     textOverrides: {},
     customCode: {
       enabled: true,
