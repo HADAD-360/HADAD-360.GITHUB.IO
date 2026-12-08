@@ -100,6 +100,9 @@ function mergeCmsConfig(parsedCms = {}) {
   return {
     ...baseCms,
     ...src,
+    allCategoryLabel: String(src.allCategoryLabel || baseCms.allCategoryLabel || "הכל"),
+    defaultAutoCategory: String(src.defaultAutoCategory || baseCms.defaultAutoCategory || "עבודות מהשטח"),
+    categoryOrder: Array.isArray(src.categoryOrder) ? src.categoryOrder : (baseCms.categoryOrder || []),
     announcement: { ...baseCms.announcement, ...(src.announcement || {}) },
     navLinks: mergedNav,
     visibility: { ...baseCms.visibility, ...(src.visibility || {}) },
@@ -369,7 +372,7 @@ function rebuildMergedProjects() {
       id: autoId,
       order: img.num,
       title: `עבודה #${img.num}`,
-      category: "עבודות מהשטח",
+      category: ensureCms().defaultAutoCategory || "עבודות מהשטח",
       location: "",
       description: "",
       image: img.path,
@@ -757,25 +760,47 @@ function renderServices() {
   }
 }
 
-function renderProjects(category = "הכל") {
-  state.activeCategory = category;
+function getOrderedProjectCategories(projectsList = state.projects) {
+  const sorted = [...projectsList].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+  const unique = [...new Set(sorted.map((p) => String(p.category || "").trim()).filter(Boolean))];
+  const order = Array.isArray(ensureCms().categoryOrder) ? ensureCms().categoryOrder : [];
+  if (!order.length) return unique;
+  const rank = new Map(order.map((name, i) => [name, i]));
+  return unique.sort((a, b) => (rank.has(a) ? rank.get(a) : 9999) - (rank.has(b) ? rank.get(b) : 9999));
+}
+
+function renderProjects(category = "__ALL__") {
+  const cms = ensureCms();
   const sorted = [...state.projects].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-  const categories = ["הכל", ...new Set(sorted.map((p) => p.category).filter(Boolean))];
-  if (!categories.includes(state.activeCategory)) state.activeCategory = "הכל";
+  const realCats = getOrderedProjectCategories(sorted);
+  const allLabel = (cms.allCategoryLabel || "הכל").trim() || "הכל";
+
+  let nextCat = category;
+  if (!nextCat || nextCat === "__ALL__" || (nextCat === "הכל" && !realCats.includes("הכל"))) {
+    nextCat = "__ALL__";
+  } else if (!realCats.includes(nextCat)) {
+    nextCat = "__ALL__";
+  }
+  state.activeCategory = nextCat;
 
   const filterEl = $("project-filters");
   if (filterEl) {
-    filterEl.innerHTML = categories.map((cat) => `
-      <button type="button" class="filter-btn ${cat === state.activeCategory ? "active" : ""}" role="tab" aria-selected="${cat === state.activeCategory}" data-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>
+    filterEl.hidden = cms.visibility?.showProjectFilters === false;
+    const buttons = [
+      { key: "__ALL__", label: allLabel },
+      ...realCats.map((c) => ({ key: c, label: c }))
+    ];
+    filterEl.innerHTML = buttons.map((b) => `
+      <button type="button" class="filter-btn ${b.key === state.activeCategory ? "active" : ""}" role="tab" aria-selected="${b.key === state.activeCategory}" data-cat="${escapeHtml(b.key)}">${escapeHtml(b.label)}</button>
     `).join("");
     filterEl.querySelectorAll(".filter-btn").forEach((btn) => {
       btn.addEventListener("click", () => renderProjects(btn.dataset.cat));
     });
   }
 
-  state.filteredProjects = state.activeCategory === "הכל"
+  state.filteredProjects = state.activeCategory === "__ALL__"
     ? sorted
-    : sorted.filter((p) => p.category === state.activeCategory);
+    : sorted.filter((p) => String(p.category || "").trim() === state.activeCategory);
 
   const gridEl = $("projects-grid");
   if (!gridEl) return;
@@ -1766,6 +1791,37 @@ function resolveLiveObjectMenu(rawEl) {
       return m;
     }
   }
+  const filterBtn = rawEl.closest("#project-filters .filter-btn");
+  if (filterBtn) {
+    const catKey = filterBtn.dataset.cat;
+    if (catKey === "__ALL__") {
+      return {
+        el: filterBtn,
+        title: `🏷️ כפתור סינון: ${ensureCms().allCategoryLabel || "הכל"}`,
+        sub: "כפתור הצגת כל העבודות בגלריה",
+        actions: [
+          { icon: "✏️", label: "ערוך כיתוב כפתור זה", primary: true, run: () => openAllCategoryLiveEdit(filterBtn) },
+          { icon: "🏷️", label: "ערוך את כל הקטגוריות בבת אחת", run: () => openAllCategoriesManagerLiveEdit($("project-filters")) },
+          { sep: true },
+          { icon: "👁️", label: "הסתר סרגל סינון קטגוריות", danger: true, run: () => { ensureCms().visibility.showProjectFilters = false; quickSaveConfigNow("👁️ סרגל הסינון הוסתר (ניתן להחזיר בסטודיו ← עיצוב)"); } }
+        ]
+      };
+    }
+    return {
+      el: filterBtn,
+      title: `🏷️ קטגוריה: ${catKey}`,
+      sub: "שינוי השם מעדכן אוטומטית את כל העבודות בקטגוריה זו",
+      actions: [
+        { icon: "✏️", label: `שנה שם קטגוריה "${catKey}"`, primary: true, run: () => openCategoryLiveEdit(filterBtn, catKey) },
+        { icon: "→", label: "הזז ימינה", run: () => moveProjectCategory(catKey, -1) },
+        { icon: "←", label: "הזז שמאלה", run: () => moveProjectCategory(catKey, 1) },
+        { sep: true },
+        { icon: "🏷️", label: "ערוך את כל הקטגוריות בבת אחת", run: () => openAllCategoriesManagerLiveEdit($("project-filters")) },
+        { icon: "👁️", label: "הסתר סרגל סינון קטגוריות", danger: true, run: () => { ensureCms().visibility.showProjectFilters = false; quickSaveConfigNow("👁️ סרגל הסינון הוסתר (ניתן להחזיר בסטודיו ← עיצוב)"); } }
+      ]
+    };
+  }
+
   const projCard = rawEl.closest("#projects-grid .project-card");
   if (projCard) {
     const pid = projCard.dataset.projectId;
@@ -2200,6 +2256,16 @@ function mountLiveEditPencils() {
     }));
   });
 
+  // 6.5 כפתורי קטגוריות סינון העבודות ("הכל", "שיפוצים ובנייה", "עבודות מהשטח" וכו')
+  document.querySelectorAll("#project-filters .filter-btn").forEach((btn) => {
+    const catKey = btn.dataset.cat;
+    if (catKey === "__ALL__") {
+      attachLivePencil(btn, `כפתור "${ensureCms().allCategoryLabel || "הכל"}"`, (el) => openAllCategoryLiveEdit(el));
+    } else {
+      attachLivePencil(btn, `קטגוריה: ${catKey}`, (el) => openCategoryLiveEdit(el, catKey));
+    }
+  });
+
   // 7. כרטיסי עבודות ותמונות בגלריה
   document.querySelectorAll("#projects-grid .project-card").forEach((card) => {
     const pid = card.dataset.projectId;
@@ -2367,6 +2433,130 @@ function openFloatingWaLiveEdit(el) {
   });
 }
 
+function moveProjectCategory(catName, dir) {
+  const cats = getOrderedProjectCategories();
+  const i = cats.indexOf(catName);
+  const t = i + dir;
+  if (i === -1 || t < 0 || t >= cats.length) return;
+  [cats[i], cats[t]] = [cats[t], cats[i]];
+  ensureCms().categoryOrder = cats;
+  quickSaveConfigNow("✅ סדר הקטגוריות עודכן ונשמר!");
+}
+
+function openAllCategoryLiveEdit(el) {
+  openLiveEditDrawer({
+    el,
+    title: 'עריכת כפתור "הכל" בסינון העבודות',
+    type: "config",
+    fields: [
+      {
+        label: "כיתוב הכפתור (ברירת מחדל: הכל)",
+        get: () => ensureCms().allCategoryLabel || "הכל",
+        set: (v) => { ensureCms().allCategoryLabel = v.trim() || "הכל"; }
+      },
+      {
+        type: "checkbox",
+        label: "הצג את סרגל סינון הקטגוריות",
+        get: () => ensureCms().visibility?.showProjectFilters !== false,
+        set: (v) => { ensureCms().visibility.showProjectFilters = Boolean(v); }
+      }
+    ]
+  });
+}
+
+function openCategoryLiveEdit(el, originalCatName) {
+  const matchedProjects = state.projects.filter((p) => String(p.category || "").trim() === originalCatName);
+  const wasDefaultAuto = (ensureCms().defaultAutoCategory || "עבודות מהשטח") === originalCatName;
+  let currentName = originalCatName;
+
+  openLiveEditDrawer({
+    el,
+    title: `עריכת קטגוריה: ${originalCatName} (${matchedProjects.length} עבודות)`,
+    type: "custom",
+    fields: [
+      {
+        label: "שם הקטגוריה החדש (מתעדכן בכל העבודות שלה בזמן אמת)",
+        get: () => currentName,
+        set: (v) => {
+          const clean = v.trim() || originalCatName;
+          const cms = ensureCms();
+          matchedProjects.forEach((p) => { p.category = clean; p._dirty = true; });
+          if (Array.isArray(cms.categoryOrder)) {
+            const idx = cms.categoryOrder.indexOf(currentName);
+            if (idx >= 0) cms.categoryOrder[idx] = clean;
+          }
+          if (wasDefaultAuto) cms.defaultAutoCategory = clean;
+          if (state.activeCategory === currentName) state.activeCategory = clean;
+          currentName = clean;
+        }
+      }
+    ],
+    onSave: async () => {
+      await setDoc(doc(db, "siteConfig", "main"), state.config);
+      for (const proj of matchedProjects) {
+        const idx = state.projects.findIndex((p) => String(p.id) === String(proj.id));
+        await persistSingleProject(proj, idx >= 0 ? idx + 1 : 1);
+      }
+    }
+  });
+}
+
+function openAllCategoriesManagerLiveEdit(el) {
+  const realCats = getOrderedProjectCategories();
+  const catState = realCats.map((orig) => ({
+    orig,
+    current: orig,
+    wasDefaultAuto: (ensureCms().defaultAutoCategory || "עבודות מהשטח") === orig,
+    projects: state.projects.filter((p) => String(p.category || "").trim() === orig)
+  }));
+
+  openLiveEditDrawer({
+    el,
+    title: "עריכת כל כותרות הסינון והקטגוריות",
+    type: "custom",
+    fields: [
+      {
+        type: "checkbox",
+        label: "הצג סרגל סינון קטגוריות",
+        get: () => ensureCms().visibility?.showProjectFilters !== false,
+        set: (v) => { ensureCms().visibility.showProjectFilters = Boolean(v); }
+      },
+      {
+        label: 'כפתור הצגת הכל (ברירת מחדל: "הכל")',
+        get: () => ensureCms().allCategoryLabel || "הכל",
+        set: (v) => { ensureCms().allCategoryLabel = v.trim() || "הכל"; }
+      },
+      ...catState.map((entry, idx) => ({
+        label: `קטגוריה #${idx + 1} (${entry.projects.length} עבודות)`,
+        get: () => entry.current,
+        set: (v) => {
+          const clean = v.trim() || entry.orig;
+          const cms = ensureCms();
+          entry.projects.forEach((p) => { p.category = clean; p._dirty = true; });
+          if (Array.isArray(cms.categoryOrder)) {
+            const ci = cms.categoryOrder.indexOf(entry.current);
+            if (ci >= 0) cms.categoryOrder[ci] = clean;
+          }
+          if (entry.wasDefaultAuto) cms.defaultAutoCategory = clean;
+          if (state.activeCategory === entry.current) state.activeCategory = clean;
+          entry.current = clean;
+        }
+      }))
+    ],
+    onSave: async () => {
+      await setDoc(doc(db, "siteConfig", "main"), state.config);
+      const changed = new Set();
+      catState.forEach((entry) => {
+        if (entry.current !== entry.orig) entry.projects.forEach((p) => changed.add(p));
+      });
+      for (const proj of changed) {
+        const idx = state.projects.findIndex((p) => String(p.id) === String(proj.id));
+        await persistSingleProject(proj, idx >= 0 ? idx + 1 : 1);
+      }
+    }
+  });
+}
+
 function openProjectLiveEdit(el, proj) {
   openLiveEditDrawer({
     el,
@@ -2530,7 +2720,9 @@ function openLiveEditDrawer(spec) {
     saveBtn.disabled = true;
     saveBtn.textContent = "שומר...";
     try {
-      if (spec.type === "project" && spec.project) {
+      if (typeof spec.onSave === "function") {
+        await spec.onSave();
+      } else if (spec.type === "project" && spec.project) {
         const idx = state.projects.findIndex((p) => String(p.id) === String(spec.project.id));
         await persistSingleProject(spec.project, idx >= 0 ? idx + 1 : 1);
       } else {
@@ -3238,9 +3430,19 @@ function renderAdminDesignEditor() {
           <button type="button" id="ed-reset-logo-btn" class="btn btn-outline btn-xs">↩️ ברירת מחדל</button>
         </div>
       </div>
-      <div class="form-group" style="margin-top:12px;margin-bottom:0;">
+      <div class="form-group" style="margin-top:12px;">
         <label>טקסט קישור בכרטיסי השירותים</label>
         <input id="ed-service-link-text" value="${escapeHtml(cms.serviceLinkText || "בקשו הצעת מחיר ←")}">
+      </div>
+      <div class="form-row">
+        <div class="form-group" style="margin-bottom:0;">
+          <label>כיתוב כפתור "הכל" בסינון העבודות</label>
+          <input id="ed-all-cat-label" value="${escapeHtml(cms.allCategoryLabel || "הכל")}">
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label>קטגוריית ברירת מחדל לתמונות אוטומטיות</label>
+          <input id="ed-default-auto-cat" value="${escapeHtml(cms.defaultAutoCategory || "עבודות מהשטח")}">
+        </div>
       </div>
     </div>
 
@@ -3282,6 +3484,7 @@ function renderAdminDesignEditor() {
         <label class="studio-check-label"><input type="checkbox" data-vis="showStats" ${vis.showStats !== false ? "checked" : ""}> 📊 קוביות נתוני אמון</label>
         <label class="studio-check-label"><input type="checkbox" data-vis="showServices" ${vis.showServices !== false ? "checked" : ""}> 🔧 סקציית שירותים</label>
         <label class="studio-check-label"><input type="checkbox" data-vis="showProjects" ${vis.showProjects !== false ? "checked" : ""}> 📷 גלריית עבודות</label>
+        <label class="studio-check-label"><input type="checkbox" data-vis="showProjectFilters" ${vis.showProjectFilters !== false ? "checked" : ""}> 🏷️ סרגל סינון קטגוריות בגלריה</label>
         <label class="studio-check-label"><input type="checkbox" data-vis="showProcess" ${vis.showProcess !== false ? "checked" : ""}> 📋 איך זה עובד (שלבים)</label>
         <label class="studio-check-label"><input type="checkbox" data-vis="showWhyUs" ${vis.showWhyUs !== false ? "checked" : ""}> 💎 למה לבחור בנו</label>
         <label class="studio-check-label"><input type="checkbox" data-vis="showTestimonials" ${vis.showTestimonials !== false ? "checked" : ""}> ⭐ המלצות לקוחות</label>
@@ -3350,6 +3553,8 @@ function renderAdminDesignEditor() {
     cms.brandIcon = ($("ed-brand-icon-url")?.value || "").trim() || "./icon.svg";
     if ($("ed-logo-preview")) $("ed-logo-preview").src = cms.brandIcon;
     cms.serviceLinkText = ($("ed-service-link-text")?.value || "").trim() || "בקשו הצעת מחיר ←";
+    cms.allCategoryLabel = ($("ed-all-cat-label")?.value || "").trim() || "הכל";
+    cms.defaultAutoCategory = ($("ed-default-auto-cat")?.value || "").trim() || "עבודות מהשטח";
     cms.announcement = {
       enabled: Boolean($("ed-ann-enabled")?.checked),
       tone: $("ed-ann-tone")?.value || "gold",
