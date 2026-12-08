@@ -793,6 +793,19 @@ body.live-edit-mode .main-nav[data-live-editable] {
   height: 24px;
   font-size: 0.72rem;
 }
+body.live-edit-mode .filter-bar {
+  gap: 14px;
+}
+body.live-edit-mode .filter-btn[data-live-editable] {
+  border-radius: 999px;
+}
+.filter-btn > .live-edit-pencil {
+  top: -10px;
+  left: -8px;
+  width: 22px;
+  height: 22px;
+  font-size: 0.68rem;
+}
 body.live-edit-mode .floating-wa[data-live-editable] {
   position: fixed;
   border-radius: 50%;
