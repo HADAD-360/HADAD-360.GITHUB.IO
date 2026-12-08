@@ -122,6 +122,9 @@ export const DEFAULT_SITE_CONFIG = {
   cms: {
     brandIcon: "./icon.svg",
     serviceLinkText: "בקשו הצעת מחיר ←",
+    allCategoryLabel: "הכל",
+    defaultAutoCategory: "עבודות מהשטח",
+    categoryOrder: [],
     announcement: {
       enabled: false,
       text: "",
@@ -139,6 +142,7 @@ export const DEFAULT_SITE_CONFIG = {
       showStats: true,
       showServices: true,
       showProjects: true,
+      showProjectFilters: true,
       showProcess: true,
       showWhyUs: true,
       showTestimonials: true,
