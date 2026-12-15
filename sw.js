@@ -1,7 +1,7 @@
-// HADAD-360 2.8: offline storefront. Do not cache contact, sign-in, or admin network requests.
+// HADAD-360 2.9: offline storefront. Do not cache contact, sign-in, or admin network requests.
 const scope = new URL(self.registration.scope);
 const prefix = `HADAD-360:${scope.pathname}:`;
-const cacheName = `${prefix}2.8`;
+const cacheName = `${prefix}2.9`;
 const shell = ['./', './index.html', './styles.css', './manifest.json', './app.js', './default-data.js', './firebase-config.js',
   './icon.svg', './icon.png', './icon-512.png', './1.jpg', './2.jpg', './3.jpg'];
 const localFiles = new Set(shell.map(path => new URL(path, scope).pathname));

@@ -106,6 +106,7 @@
         <button type="button" class="menu-toggle" id="menu-toggle" aria-label="פתח תפריט" aria-expanded="false" aria-controls="main-nav">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
         </button>
+        <button type="button" id="menu-edit-tools" class="menu-edit-tools" aria-label="עריכת כפתור התפריט" title="עריכת כפתור התפריט" hidden>✎</button>
       </div>
     </div>
   </header>
@@ -325,6 +326,13 @@
                 <div class="form-group">
                   <label for="lead-service">סוג העבודה</label>
                   <select id="lead-service"></select>
+                  <div id="lead-service-edit" class="lead-menu-editor" hidden>
+                    <details>
+                      <summary id="lead-service-edit-toggle"><span id="lead-service-edit-value"></span><span class="lead-menu-hint" id="lead-service-edit-hint">עריכת אפשרויות</span></summary>
+                      <div id="lead-service-options" class="lead-menu-options" aria-label="אפשרויות סוג העבודה לעריכה"></div>
+                    </details>
+                    <button type="button" id="lead-service-edit-all" class="lead-menu-edit-all" title="ערוך את כל האפשרויות" aria-label="ערוך את כל האפשרויות">✎</button>
+                  </div>
                 </div>
                 <div class="form-group">
                   <label for="lead-city">עיר / יישוב</label>
@@ -800,6 +808,7 @@
       </div>
     </div>
     <div class="live-edit-drawer-body" id="live-edit-fields"></div>
+    <div id="live-edit-feedback" class="live-edit-feedback" role="status" aria-live="polite"></div>
     <div class="live-edit-drawer-foot">
       <button type="button" id="live-edit-cancel-btn" class="btn btn-outline btn-xs">↩️ בטל שינוי</button>
       <button type="button" id="live-edit-save-btn" class="btn btn-primary btn-xs">💾 שמור ופרסם לענן</button>
@@ -810,7 +819,7 @@
   <div id="floating-edit-dock" class="floating-edit-dock" hidden>
     <div class="floating-edit-info">
       <span class="floating-edit-pill">🪄 מצב עריכה חי</span>
-      <span id="edit-dock-status" class="edit-dock-status">לחיצה על טקסט או לחיצה ארוכה / קליק ימני על כל אלמנט</span>
+      <span id="edit-dock-status" class="edit-dock-status">לחיצה על מסגרת לעריכה · בכפתורי פתיחה: לחיצה ארוכה / קליק ימני / Shift+F10</span>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;">
       <button type="button" id="dock-click-text-btn" class="btn btn-outline btn-xs is-active">🎯 עריכה בלחיצה</button>

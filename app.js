@@ -25,6 +25,8 @@ import { firebaseConfig, ADMIN_EMAILS, isFirebaseConfigured, getActiveFirebaseCo
 import { DEFAULT_SITE_CONFIG, DEFAULT_PROJECTS } from "./default-data.js";
 
 const $ = (id) => document.getElementById(id);
+const visualEditors = new WeakMap();
+const leadMenuEditors = new Map();
 
 const CACHE_DB_NAME = "avi_hadad_fast_cache_v1";
 const CACHE_STORE = "site_snapshot";
@@ -242,7 +244,25 @@ function isAdminEmail(email) {
   return ADMIN_EMAILS.some((e) => e.toLowerCase().trim() === clean);
 }
 
+let liveFeedbackTimer;
 function showToast(message, type = "") {
+  if (state.liveEditMode) {
+    const feedback = !$("live-edit-drawer")?.hidden ? $("live-edit-feedback") : null;
+    if (feedback) {
+      feedback.textContent = message;
+      feedback.dataset.tone = type;
+      return;
+    }
+    const dock = $("edit-dock-status");
+    if (dock && !topDialog()) {
+      const original = dock.dataset.hint || dock.textContent;
+      dock.dataset.hint = original;
+      dock.textContent = message;
+      clearTimeout(liveFeedbackTimer);
+      liveFeedbackTimer = setTimeout(() => { dock.textContent = original; }, 4500);
+      return;
+    }
+  }
   const host = $("toast-container");
   if (!host) return;
   const div = document.createElement("div");
@@ -461,9 +481,15 @@ function applySectionHeadings() {
   const formH3 = document.querySelector(".contact-form-card h3");
   const formP = document.querySelector(".contact-form-card > p");
   if (infoH3 && s.contactCardTitle) infoH3.textContent = s.contactCardTitle;
-  if (infoP && s.contactCardDesc) infoP.textContent = s.contactCardDesc;
+  if (infoP && s.contactCardDesc) {
+    infoP.textContent = s.contactCardDesc;
+    if (infoP.dataset.cmsText) infoP.dataset.cmsDefaultText = s.contactCardDesc;
+  }
   if (formH3 && s.formCardTitle) formH3.textContent = s.formCardTitle;
-  if (formP && s.formCardDesc) formP.textContent = s.formCardDesc;
+  if (formP && s.formCardDesc) {
+    formP.textContent = s.formCardDesc;
+    if (formP.dataset.cmsText) formP.dataset.cmsDefaultText = s.formCardDesc;
+  }
   if ($("send-wa-btn") && s.formWaBtnText) $("send-wa-btn").textContent = s.formWaBtnText;
   if ($("send-form-btn") && s.formSubmitBtnText) $("send-form-btn").textContent = s.formSubmitBtnText;
 }
@@ -637,6 +663,7 @@ function applyCmsToDom() {
     const customPh = overrides[phKey];
     inp.placeholder = (typeof customPh === "string" && customPh !== "") ? customPh : (inp.dataset.cmsDefaultPlaceholder || "");
   });
+  applyVisualLabels(cms);
   renderStructuredLayout(cms);
 
 
@@ -698,9 +725,10 @@ function renderBusinessAndHero() {
   setHref("contact-email-link", b.email ? `mailto:${b.email}?subject=${directMailSubject}&body=${directMailBody}` : "#contact");
   setText("contact-email-link", b.email || "");
   for (const [id, val] of [["contact-area", b.serviceArea], ["contact-hours", b.workingHours]]) {
-    setText(id, publicValue(val));
+    const value = publicValue(val);
+    setText(id, value || (state.liveEditMode ? "לחצו להוספת פרטים" : ""));
     const row = $(id)?.closest("li");
-    if (row) row.hidden = !publicValue(val);
+    if (row) row.hidden = !value && !state.liveEditMode;
   }
 
   setHref("floating-wa", waHref);
@@ -728,7 +756,7 @@ function renderStats() {
   const stats = (state.config.stats || []).filter(s => publicValue(s?.value));
   el.dataset.count = String(stats.length);
   el.innerHTML = stats.map((s) => `
-    <div class="stat-item">
+    <div class="stat-item" data-config-index="${state.config.stats.indexOf(s)}">
       <div class="stat-value">${escapeHtml(s.value)}</div>
       <div class="stat-label">${escapeHtml(s.label)}</div>
     </div>
@@ -752,8 +780,22 @@ function renderServices() {
 
   if (select) {
     const selectedService = select.value;
-    select.innerHTML = items.map((s) => `<option value="${escapeHtml(s.title)}">${escapeHtml(s.title)}</option>`).join("") +
-      `<option value="${escapeHtml(readLayout(state.config.cms).serviceOther)}">${escapeHtml(readLayout(state.config.cms).serviceOther)}</option>`;
+    const other = readLayout(state.config.cms).serviceOther;
+    const overrides = state.config.cms?.textOverrides || {};
+    select.replaceChildren();
+    leadMenuEditors.clear();
+    items.forEach((service, index) => {
+      const token = String(service.id || '').trim();
+      // Only a unique, stable service ID may carry a dropdown-only label.
+      const key = token && items.filter(x => String(x.id || '').trim() === token).length === 1
+        ? `lead-option:${encodeURIComponent(token.slice(0, 160))}` : '';
+      const option = new Option(shortText(overrides[key]) || service.title, service.title);
+      select.append(option);
+      leadMenuEditors.set(option, {key, index});
+    });
+    const option = new Option(other, other);
+    select.append(option);
+    leadMenuEditors.set(option, {other: true});
     if ([...select.options].some(opt => opt.value === selectedService)) select.value = selectedService;
     grid.querySelectorAll("[data-select-service]").forEach((a) => {
       a.addEventListener("click", () => { select.value = a.dataset.selectService; });
@@ -928,6 +970,7 @@ function renderHeroSlide(index, animate = true) {
         };
       });
     }
+    if (state.liveEditMode) mountHeroControlEditors();
     imgEl.classList.remove("is-fading");
   };
 
@@ -994,7 +1037,7 @@ function renderTestimonials() {
   const el = $("testimonials-grid");
   if (!el) return;
   el.innerHTML = publishedTestimonials().map((t) => `
-    <article class="testimonial-card">
+    <article class="testimonial-card" data-config-index="${state.config.testimonials.indexOf(t)}">
       <div class="stars" aria-label="5 מתוך 5 כוכבים">★★★★★</div>
       <p class="testimonial-quote">"${escapeHtml(t.quote)}"</p>
       <div class="testimonial-author">
@@ -1008,15 +1051,20 @@ function renderTestimonials() {
 function renderFaqs() {
   const el = $("faq-list");
   if (!el) return;
-  el.innerHTML = publishedFaqs().map((f, idx) => `
-    <div class="faq-item ${idx === 0 ? "open" : ""}">
-      <button type="button" class="faq-question" aria-expanded="${idx === 0}" aria-controls="faq-answer-${idx}">
+  const opened = state.liveEditMode && el.childElementCount
+    ? new Set([...el.querySelectorAll('.faq-item.open')].map(card => card.dataset.configIndex)) : null;
+  el.innerHTML = publishedFaqs().map((f, idx) => {
+    const source = state.config.faqs.indexOf(f);
+    const open = opened ? opened.has(String(source)) : idx === 0;
+    return `
+    <div class="faq-item ${open ? "open" : ""}" data-config-index="${source}">
+      <button type="button" class="faq-question" aria-expanded="${open}" aria-controls="faq-answer-${idx}">
         <span>${escapeHtml(f.question)}</span>
         <span class="faq-icon" aria-hidden="true">+</span>
       </button>
       <div class="faq-answer" id="faq-answer-${idx}">${escapeHtml(f.answer)}</div>
     </div>
-  `).join("");
+  `; }).join("");
 
   el.querySelectorAll(".faq-question").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1556,8 +1604,9 @@ function setLiveEditMode(enabled) {
     btn.textContent = state.liveEditMode ? "✅ שמור וצא מעריכה" : "🪄 מצב עריכה חי בדף";
   }
   if (state.liveEditMode) {
-    mountLiveEditPencils();
-    showToast("✏️ מצב עריכה חי פעיל: לחץ על עיפרון, על טקסט מסומן או לחיצה ארוכה / קליק ימני על כל אלמנט!", "success");
+    renderAllPublicSections();
+    const status = $("edit-dock-status");
+    if (status?.dataset.hint) status.textContent = status.dataset.hint;
   } else {
     closeLiveEditDrawer(true);
     document.querySelectorAll(".live-edit-pencil").forEach((el) => el.remove());
@@ -1565,6 +1614,8 @@ function setLiveEditMode(enabled) {
       el.removeAttribute("data-live-editable");
       el.classList.remove("live-editing-active");
     });
+    clearVisualEditors();
+    renderBusinessAndHero();
     restartHeroAutoplay();
   }
 }
@@ -1574,23 +1625,8 @@ async function finishLiveEditAndSave() {
     setLiveEditMode(false);
     return;
   }
-  if (!$("live-edit-drawer")?.hidden && $("live-edit-save-btn")) {
-    await $("live-edit-save-btn").onclick?.();
-  }
-  if (db && state.isAdmin) {
-    const bytes = new Blob([JSON.stringify(state.config)]).size;
-    if (bytes > 980000) {
-      showToast("⚠️ הגדרות האתר חורגות ממגבלת 1MB בענן (לרוב בגלל תמונה כבדה) — הקטן תמונה ונסה שוב.", "error");
-      return;
-    }
-    try {
-      await setDoc(doc(db, "siteConfig", "main"), state.config);
-      setCloudStatus("online", "מסונכרן לענן ✓");
-    } catch (err) {
-      showToast(`❌ השמירה לענן נכשלה: ${err.message}`, "error");
-      return;
-    }
-  }
+  const save = $("live-edit-save-btn");
+  if (!$("live-edit-drawer")?.hidden && (save?.disabled || !(await save?.onclick?.()))) return;
   setLiveEditMode(false);
   showToast("✅ כל השינויים נשמרו בענן ויצאת ממצב עריכה!", "success");
 }
@@ -1830,7 +1866,7 @@ function resolveLiveObjectMenu(rawEl) {
 
   const statCard = rawEl.closest("#stats-grid .stat-item");
   if (statCard) {
-    const i = Array.from(document.querySelectorAll("#stats-grid .stat-item")).indexOf(statCard);
+    const i = Number(statCard.dataset.configIndex);
     if (i >= 0) return makeArrayMenu(statCard, state.config.stats, i, "נתון אמון", "📊", () => ({ value: "נתון חדש", label: "תיאור קצר" }), "showStats");
   }
   const srvCard = rawEl.closest("#services-grid .service-card");
@@ -1922,12 +1958,12 @@ function resolveLiveObjectMenu(rawEl) {
   }
   const testCard = rawEl.closest("#testimonials-grid .testimonial-card");
   if (testCard) {
-    const i = Array.from(document.querySelectorAll("#testimonials-grid .testimonial-card")).indexOf(testCard);
+    const i = Number(testCard.dataset.configIndex);
     if (i >= 0) return makeArrayMenu(testCard, state.config.testimonials, i, "המלצת לקוח", "⭐", () => ({ name: "שם הלקוח", location: "", project: "", quote: "" }), "showTestimonials");
   }
   const faqCard = rawEl.closest("#faq-list .faq-item");
   if (faqCard) {
-    const i = Array.from(document.querySelectorAll("#faq-list .faq-item")).indexOf(faqCard);
+    const i = Number(faqCard.dataset.configIndex);
     if (i >= 0) return makeArrayMenu(faqCard, state.config.faqs, i, "שאלה נפוצה", "❓", () => ({ question: "שאלה חדשה?", answer: "" }), "showFaq");
   }
 
@@ -1990,7 +2026,13 @@ function resolveLiveObjectMenu(rawEl) {
 }
 
 function openCmsContextMenu(targetEl, clientX, clientY) {
-  const resolved = resolveLiveObjectMenu(targetEl);
+  if (!state.isAdmin || !state.liveEditMode) return;
+  const hit = visualTarget(targetEl);
+  const registered = hit && visualEditors.get(hit);
+  const resolved = registered ? {el: hit, title: registered.label, sub: "", actions: [
+    {icon: "✏️", label: "ערוך אובייקט זה", primary: true, run: registered.edit},
+    {icon: "⚙️", label: "ניהול מלא", run: () => openAdminStudio()}
+  ]} : resolveLiveObjectMenu(targetEl);
   if (!resolved || !resolved.actions?.length) return;
 
   const exactTxt = targetEl?.closest?.("[data-cms-text]");
@@ -2035,6 +2077,7 @@ function openCmsContextMenu(targetEl, clientX, clientY) {
   });
 
   backdrop.hidden = false;
+  list.querySelector("button")?.focus({ preventScroll: true });
   if (window.innerWidth > 768) {
     const mw = menu.offsetWidth || 310;
     const mh = menu.offsetHeight || 260;
@@ -2063,7 +2106,8 @@ function initUniversalObjectEditor() {
   document.addEventListener("pointerdown", (e) => {
     if (!state.liveEditMode) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    if (e.target.closest("input, textarea, select, .modal-backdrop, #cms-ctx-backdrop, #floating-edit-dock, #live-edit-drawer, #admin-bar, #toast-container")) return;
+    if (e.target.closest(".modal-backdrop, #cms-ctx-backdrop, #floating-edit-dock, #live-edit-drawer, #admin-bar, #toast-container, .live-edit-pencil")) return;
+    if (!visualTarget(e.target) && !e.target.closest("[data-live-editable], [data-cms-text]")) return;
 
     cancelHold();
     startX = e.clientX; startY = e.clientY;
@@ -2093,7 +2137,15 @@ function initUniversalObjectEditor() {
       return;
     }
     if (!state.liveEditMode) return;
-    if (e.target.closest(".modal-backdrop, #cms-ctx-backdrop, #floating-edit-dock, #live-edit-drawer, #admin-bar, .live-edit-pencil, .filter-btn, .hero-slide-nav, .hero-dot, .faq-question")) return;
+    if (e.target.closest(".modal-backdrop:not(#share-modal), #cms-ctx-backdrop, #floating-edit-dock, #live-edit-drawer, #admin-bar, .live-edit-pencil")) return;
+    const hit = visualTarget(e.target);
+    const item = hit && visualEditors.get(hit);
+    if (item && !item.inspectOnly && state.clickTextEditEnabled) {
+      e.preventDefault(); e.stopPropagation(); item.edit(); return;
+    }
+    if (item?.inspectOnly || e.target.closest(".filter-btn, .hero-slide-nav, .hero-dot, .faq-question")) return;
+    const pencil = state.clickTextEditEnabled && hit?.querySelector(':scope > .live-edit-pencil');
+    if (pencil) { e.preventDefault(); e.stopPropagation(); pencil.click(); return; }
 
     // עריכה ישירה בלחיצה על כל טקסט מסומן
     const txtTarget = state.clickTextEditEnabled ? e.target.closest("[data-cms-text]") : null;
@@ -2112,10 +2164,29 @@ function initUniversalObjectEditor() {
 
   document.addEventListener("contextmenu", (e) => {
     if (!state.liveEditMode) return;
-    if (e.target.closest("input, textarea, select, .modal-backdrop, #cms-ctx-backdrop, #floating-edit-dock, #live-edit-drawer, #admin-bar")) return;
+    if (e.target.closest("#share-modal")) {
+      const editor = visualEditors.get(visualTarget(e.target));
+      if (editor) { e.preventDefault(); editor.edit(); }
+      return;
+    }
+    if (e.target.closest(".modal-backdrop, #cms-ctx-backdrop, #floating-edit-dock, #live-edit-drawer, #admin-bar, .live-edit-pencil")) return;
+    if (!visualTarget(e.target) && !e.target.closest("[data-live-editable], [data-cms-text]")) return;
     e.preventDefault();
     cancelHold();
     openCmsContextMenu(e.target, e.clientX, e.clientY);
+  });
+  document.addEventListener("keydown", e => {
+    if (!state.isAdmin || !state.liveEditMode) return;
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-visual-tab]')) {
+      e.preventDefault(); visualEditors.get(e.target)?.edit(); return;
+    }
+    if (!(e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) return;
+    const hit = visualTarget(e.target);
+    if (!hit) return;
+    e.preventDefault();
+    if (hit.closest('#share-modal')) { visualEditors.get(hit)?.edit(); return; }
+    const box = hit.getBoundingClientRect();
+    openCmsContextMenu(hit, box.left, box.bottom);
   });
 }
 
@@ -2259,7 +2330,8 @@ function mountLiveEditPencils() {
   });
 
   // 4. קוביות אמון (Stats)
-  document.querySelectorAll("#stats-grid .stat-item").forEach((card, i) => {
+  document.querySelectorAll("#stats-grid .stat-item").forEach((card) => {
+    const i = Number(card.dataset.configIndex);
     if (!state.config.stats?.[i]) return;
     attachLivePencil(card, `נתון #${i + 1}`, (el) => openLiveEditDrawer({
       el, title: `עריכת נתון #${i + 1}`, type: "config",
@@ -2359,7 +2431,8 @@ function mountLiveEditPencils() {
   });
 
   // 10. המלצות לקוחות
-  document.querySelectorAll("#testimonials-grid .testimonial-card").forEach((card, i) => {
+  document.querySelectorAll("#testimonials-grid .testimonial-card").forEach((card) => {
+    const i = Number(card.dataset.configIndex);
     if (!state.config.testimonials?.[i]) return;
     attachLivePencil(card, `המלצה #${i + 1}`, (el) => openLiveEditDrawer({
       el, title: `עריכת המלצה #${i + 1}`, type: "config",
@@ -2375,7 +2448,8 @@ function mountLiveEditPencils() {
   });
 
   // 11. שאלות נפוצות
-  document.querySelectorAll("#faq-list .faq-item").forEach((card, i) => {
+  document.querySelectorAll("#faq-list .faq-item").forEach((card) => {
+    const i = Number(card.dataset.configIndex);
     if (!state.config.faqs?.[i]) return;
     attachLivePencil(card, `שאלה #${i + 1}`, (el) => openLiveEditDrawer({
       el, title: `עריכת שאלה נפוצה #${i + 1}`, type: "config",
@@ -2419,6 +2493,7 @@ function mountLiveEditPencils() {
       { label: "טקסט שיתוף האתר", get: () => state.config.business.shareText || "", set: (v) => state.config.business.shareText = v }
     ]
   }));
+  mountVisualEditors();
 }
 
 function openTopNavLiveEdit(el) {
@@ -2651,15 +2726,18 @@ function openProjectLiveEdit(el, proj) {
 }
 
 function openLiveEditDrawer(spec) {
+  if (!state.isAdmin || !state.liveEditMode || $("live-edit-save-btn")?.disabled) return;
   if (state.liveEditSession) closeLiveEditDrawer(true);
   document.querySelectorAll(".live-editing-active").forEach((x) => x.classList.remove("live-editing-active"));
   spec.el?.classList.add("live-editing-active");
-  spec.el?.scrollIntoView({ behavior: "smooth", block: "center" });
+  // Do not scroll header/navigation controls away while editing an open menu.
+  if (!spec.el?.closest('.site-header')) spec.el?.scrollIntoView({ behavior: reducedMotion.matches ? "instant" : "smooth", block: "center" });
 
   state.liveEditSession = {
     spec,
     snapshotConfig: structuredClone(state.config),
-    snapshotProjects: structuredClone(state.projects)
+    snapshotProjects: structuredClone(state.projects),
+    focusOrigin: document.activeElement
   };
 
   $("live-edit-title").textContent = `✏️ ${spec.title}`;
@@ -2717,6 +2795,17 @@ function openLiveEditDrawer(spec) {
       col.value = f.get() || "#25D366";
       col.oninput = () => { f.set(col.value); renderAllPublicSections(); };
       inputRefs[idx] = col;
+    } else if (f.type === "select") {
+      const label = document.createElement("label");
+      const input = document.createElement("select");
+      input.id = `live-field-${idx}`;
+      label.htmlFor = input.id;
+      label.textContent = f.label;
+      f.options.forEach(([value, text]) => input.add(new Option(text, value)));
+      input.value = f.get() ?? "";
+      input.onchange = () => { f.set(input.value); renderAllPublicSections(); };
+      inputRefs[idx] = input;
+      group.append(label, input);
     } else if (f.type === "toggle-text") {
       group.innerHTML = `
         <label>${escapeHtml(f.label)}</label>
@@ -2742,6 +2831,12 @@ function openLiveEditDrawer(spec) {
         renderAllPublicSections();
       };
       inputRefs[idx] = inp;
+    }
+    const input = inputRefs[idx];
+    const label = group.querySelector("label");
+    if (input && label && !label.contains(input) && !label.htmlFor) {
+      input.id = `live-field-${idx}`;
+      label.htmlFor = input.id;
     }
     host.appendChild(group);
   });
@@ -2773,6 +2868,8 @@ function openLiveEditDrawer(spec) {
   } : null;
 
   $("live-edit-save-btn").onclick = async () => {
+    if (!state.isAdmin || !state.liveEditMode || !state.liveEditSession) return false;
+    const session = state.liveEditSession;
     const saveBtn = $("live-edit-save-btn");
     saveBtn.disabled = true;
     saveBtn.textContent = "שומר...";
@@ -2783,24 +2880,51 @@ function openLiveEditDrawer(spec) {
         const idx = state.projects.findIndex((p) => String(p.id) === String(spec.project.id));
         await persistSingleProject(spec.project, idx >= 0 ? idx + 1 : 1);
       } else {
-        await setDoc(doc(db, "siteConfig", "main"), state.config);
+        await publishLiveConfig(session.snapshotConfig);
       }
       state.liveSessionDirty = true;
-      state.liveEditSession = null;
       closeLiveEditDrawer(false);
       showToast("✅ השינוי נשמר ופורסם באתר!", "success");
+      return true;
     } catch (err) {
       showToast(`❌ השמירה נכשלה: ${err.message}`, "error");
+      return false;
     } finally {
       saveBtn.disabled = false;
       saveBtn.textContent = "💾 שמור ופרסם לענן";
     }
   };
 
+  $("live-edit-feedback").textContent = "";
   $("live-edit-drawer").hidden = false;
+  $("live-edit-cancel-x")?.focus({ preventScroll: true });
+}
+
+async function publishLiveConfig(base) {
+  if (!db || !state.isAdmin || !state.studioCloudReady || !navigator.onLine) {
+    throw new Error("אין סנכרון עדכני לענן. העריכה עדיין פתוחה ואפשר לנסות שוב.");
+  }
+  const uid = state.user?.uid;
+  const next = structuredClone(state.config);
+  if (new Blob([JSON.stringify(next)]).size > 980000) throw new Error("הגדרות האתר גדולות מדי לשמירה בענן.");
+  const expected = canonicalContent(mergeSiteConfig(base));
+  if (canonicalContent(mergeSiteConfig(next)) === expected) return;
+  const ref = doc(db, "siteConfig", "main");
+  await runTransaction(db, async tx => {
+    const latest = await tx.get(ref);
+    if (!state.isAdmin || state.user?.uid !== uid) throw new Error("חשבון הניהול השתנה.");
+    if (canonicalContent(mergeSiteConfig(latest.exists() ? latest.data() : {})) !== expected) {
+      throw new Error("האתר השתנה בענן. העתקו את העריכה, רעננו ונסו שוב.");
+    }
+    tx.set(ref, next);
+  });
+  if (!state.isAdmin || state.user?.uid !== uid) return;
+  fastCache.set("config", next);
 }
 
 function closeLiveEditDrawer(revert = false) {
+  const focusOrigin = state.liveEditSession?.focusOrigin;
+  const shouldRestore = $("live-edit-drawer")?.contains(document.activeElement);
   if (revert && state.liveEditSession) {
     state.config = state.liveEditSession.snapshotConfig;
     state.projects = state.liveEditSession.snapshotProjects;
@@ -2809,6 +2933,7 @@ function closeLiveEditDrawer(revert = false) {
   state.liveEditSession = null;
   document.querySelectorAll(".live-editing-active").forEach((x) => x.classList.remove("live-editing-active"));
   if ($("live-edit-drawer")) $("live-edit-drawer").hidden = true;
+  if (shouldRestore) (focusOrigin?.isConnected ? focusOrigin : $("toggle-live-edit-btn"))?.focus({ preventScroll: true });
 }
 
 async function handleGoogleAdminLogin() {
@@ -3605,24 +3730,25 @@ function renderStructuredLayout(cms) {
     const marker = area === 'footer' ? $('footer-share-btn') : null;
     nav.querySelectorAll('[data-structured-link]').forEach(el => el.remove());
     placeInOrder(nav, layout.navOrder.map(key => nav.querySelector(`a[href="#${key}"]`)), marker);
-    for (const item of layout.extraLinks) {
+    for (const [index, item] of layout.extraLinks.entries()) {
       const label = shortText(item?.label), url = structuredLink(item?.url);
       if (!label || !url || item.visible === false || ![area, 'both'].includes(item.area)) continue;
       if (url.startsWith('#') && $(url.slice(1))?.hidden) continue;
       const link = document.createElement('a');
       link.textContent = label;
       link.href = url;
-      link.dataset.structuredLink = '';
+      link.dataset.structuredLink = String(index);
       nav.insertBefore(link, marker);
     }
   }
   const panelHost = $('site-extra-panels');
   panelHost.replaceChildren();
-  for (const item of layout.panels) {
+  for (const [index, item] of layout.panels.entries()) {
     const title = shortText(item?.title);
     if (!title || item.visible === false) continue;
     const section = document.createElement('section');
     section.className = 'section cms-extra-panel';
+    section.dataset.extraPanelIndex = String(index);
     section.dataset.surface = SURFACES.includes(item.surface) ? item.surface : 'soft';
     const wrap = document.createElement('div');
     wrap.className = 'container cms-extra-panel-inner';
@@ -3653,6 +3779,305 @@ function renderStructuredLayout(cms) {
     if (placement?.parentNode === main) { section.dataset.structuredPanel = ''; main.insertBefore(section, placement); }
     else panelHost.append(section);
   }
+}
+
+// Semantic editor targets: edit known content fields, never arbitrary HTML or code.
+const visibilityKeys = { 'site-stats':'showStats', services:'showServices', projects:'showProjects', process:'showProcess', 'site-why':'showWhyUs', testimonials:'showTestimonials', faq:'showFaq', contact:'showContact' };
+const contactRows = [
+  ['contact-phone-link', 'טלפון ישיר', '📞'], ['contact-wa-link', 'וואטסאפ', '💬'],
+  ['contact-email-link', 'דוא״ל', '✉️'], ['contact-area', 'אזור שירות', '📍'],
+  ['contact-hours', 'שעות פעילות', '🕒']
+];
+const shareContent = [
+  ['shareTitle', '#share-modal h3'], ['shareIntro', '#share-modal .modal-body > p'],
+  ['shareCopy', '#share-copy-btn'], ['shareOwner', '#share-mail-owner-btn'],
+  ['shareWA', '#share-wa-link'], ['shareTG', '#share-tg-link'],
+  ['shareFB', '#share-fb-link'], ['shareMail', '#share-mail-link']
+];
+const shareDefaults = new Map();
+function visualTarget(raw) {
+  return raw?.closest?.('[data-visual-edit], [data-live-editable], [data-cms-text]');
+}
+function configField(label, group, key, opts = {}) {
+  return {label, get: () => state.config[group][key] ?? '', set: v => { state.config[group][key] = v; }, ...opts};
+}
+function overrideField(label, key, fallback, length = 160) {
+  return {label, get: () => ensureCms().textOverrides[key] ?? fallback(), set: v => {
+    const map = ensureCms().textOverrides;
+    const value = shortText(v, length);
+    if (value) map[key] = value;
+    else delete map[key];
+  }};
+}
+function layoutField(label, key, opts = {}) {
+  return {label, get: () => readLayout(state.config.cms)[key], set: v => {
+    const cms = ensureCms(); cms.layout = {...objectMap(cms.layout), [key]: v};
+  }, ...opts};
+}
+function listLayoutField(label, group, index, key, opts = {}) {
+  return {label, get: () => objectMap(readLayout(state.config.cms)[group][index])[key] ?? '', set: v => {
+    const cms = ensureCms();
+    const list = readLayout(cms)[group];
+    list[index] = {...objectMap(list[index]), [key]: v};
+    cms.layout = {...objectMap(cms.layout), [group]: list};
+  }, ...opts};
+}
+function visualRegister(el, label, edit, inspectOnly = false) {
+  if (!el) return;
+  el.dataset.visualEdit = '';
+  visualEditors.set(el, {label, edit: () => {
+    if (!state.isAdmin || !state.liveEditMode) return;
+    if (el.closest('#share-modal')) closeModal('share-modal');
+    edit();
+  }, inspectOnly});
+}
+function visualFields(el, label, fields, inspectOnly = false) {
+  visualRegister(el, label, () => openLiveEditDrawer({el, title: label, type:'config', fields: fields()}), inspectOnly);
+}
+function visualStudio(el, label, tab, inspectOnly = false) {
+  visualRegister(el, label, () => { openAdminStudio(); switchAdminTab(tab); }, inspectOnly);
+}
+function visualPencil(el, ancestor) {
+  const name = el.matches('img, [role="button"]') ? 'עריכת תמונה ופרטי העבודה' : 'עריכת תוכן האובייקט';
+  visualRegister(el, name, () => {
+    const editor = visualEditors.get(ancestor);
+    if (editor) editor.edit();
+    else ancestor.querySelector(':scope > .live-edit-pencil')?.click();
+  }, el.matches('[role="button"]') || Boolean(el.closest('#hero-open-image')));
+}
+function clearVisualEditors() {
+  document.querySelectorAll('[data-visual-edit]').forEach(el => {
+    visualEditors.delete(el); el.removeAttribute('data-visual-edit');
+  });
+  const menu = $('lead-service-edit');
+  if (menu) { menu.hidden = true; menu.querySelector('details').open = false; }
+  if ($('lead-service')) $('lead-service').hidden = false;
+  if ($('menu-edit-tools')) $('menu-edit-tools').hidden = true;
+  document.querySelectorAll('[data-visual-tab]').forEach(el => {
+    el.removeAttribute('tabindex'); el.removeAttribute('data-visual-tab');
+  });
+  const label = document.querySelector('label[for="lead-service-edit-toggle"]');
+  if (label) label.htmlFor = 'lead-service';
+}
+function applyVisualLabels(cms) {
+  const view = cms.textOverrides || {};
+  contactRows.forEach(([id, , icon]) => {
+    const el = $(id)?.closest('li')?.querySelector('.contact-list-icon');
+    if (el) el.textContent = shortText(view[`contact-icon:${id}`], 25) || icon;
+  });
+  const emailField = $("share-mail-to");
+  if (emailField) emailField.placeholder = shortText(view['visual:shareMailPlaceholder']) || 'מייל הנמען לשליחה (אופציונלי)';
+  for (const [id, label] of [['scroll-top-btn','גלילה לראש הדף'], ['scroll-bottom-btn','גלילה לתחתית הדף']]) {
+    const el = $(id);
+    const text = shortText(view[`visual:${id}`]) || label;
+    if (el) { el.title = text; el.setAttribute('aria-label', text); }
+  }
+  const btn = $('menu-toggle');
+  if (btn) updateMenuToggleLabel(btn, btn.getAttribute('aria-expanded') === 'true', view);
+  for (const [key, selector] of shareContent) {
+    const el = document.querySelector(selector);
+    if (!el) continue;
+    if (!shareDefaults.has(key)) shareDefaults.set(key, el.textContent);
+    el.textContent = shortText(view[`visual:${key}`], 500) || shareDefaults.get(key);
+  }
+}
+function updateMenuToggleLabel(btn, open, overrides = state.config.cms?.textOverrides || {}) {
+  const label = shortText(overrides[open ? 'visual:menuClose' : 'visual:menuOpen']) || (open ? 'סגור תפריט' : 'פתח תפריט');
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+}
+function leadOptionField(option) {
+  const meta = leadMenuEditors.get(option);
+  if (meta?.other) return layoutField('שם אפשרות ״אחר״', 'serviceOther');
+  const {key, index} = meta;
+  return key ? overrideField('כיתוב אפשרות בטופס (ריק = שם השירות)', key, () => state.config.services[index]?.title || '')
+    : {label: 'שם השירות (משמש גם בכרטיס השירות)', get: () => state.config.services[index]?.title || '', set: v => {
+      if (state.config.services[index]) state.config.services[index].title = shortText(v);
+    }};
+}
+function refreshLeadMenuEditor() {
+  const menu = $('lead-service-edit');
+  const select = $('lead-service');
+  const details = menu.querySelector('details');
+  const label = document.querySelector('label[for="lead-service"], label[for="lead-service-edit-toggle"]');
+  // A summary uses aria-labelledby rather than label[for] (summary is not a form control).
+  label.id = 'lead-service-label';
+  $('lead-service-edit-toggle').setAttribute('aria-labelledby', 'lead-service-label lead-service-edit-value lead-service-edit-hint');
+  select.hidden = true;
+  menu.hidden = false;
+  const openList = $('lead-service-options');
+  const active = openList.contains(document.activeElement) ? document.activeElement.dataset.optionIndex : null;
+  openList.replaceChildren();
+  $('lead-service-edit-value').textContent = select.selectedOptions[0]?.textContent || '';
+  visualFields(menu, 'עריכת התפריט ״סוג העבודה״', () => [...select.options].map(leadOptionField));
+  visualFields(details, 'עריכת התפריט ״סוג העבודה״', () => [...select.options].map(leadOptionField), true);
+  visualFields($('lead-service-edit-toggle'), 'פתחו את הרשימה כדי לערוך אפשרות', () => [...select.options].map(leadOptionField), true);
+  const editAll = $('lead-service-edit-all');
+  editAll.onclick = () => openLiveEditDrawer({el:menu, title:'עריכת כל אפשרויות סוג העבודה', type:'config', fields: [...select.options].map(leadOptionField)});
+  Array.from(select.options).forEach((opt, i) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'lead-option-edit';
+    button.dataset.optionIndex = String(i);
+    button.textContent = opt.textContent;
+    button.setAttribute('aria-label', `ערוך אפשרות: ${opt.textContent}`);
+    const field = leadOptionField(opt);
+    const edit = () => openLiveEditDrawer({el:button, title:`עריכת אפשרות ${opt.textContent}`, type:'config', fields:[field]});
+    button.onclick = edit;
+    visualRegister(button, 'עריכת אפשרות בתפריט', edit);
+    openList.append(button);
+  });
+  if (active !== null) openList.children[Number(active)]?.focus({preventScroll:true});
+}
+function mountVisualEditors() {
+  const all = (sel, fn) => document.querySelectorAll(sel).forEach(fn);
+  const one = (sel, name, fields, inspectOnly) => visualFields(document.querySelector(sel), name, fields, inspectOnly);
+  const text = (sel, name, group, key, opts) => one(sel, name, () => [configField(name, group, key, opts)]);
+  const override = (sel, name, key, fallback, inspectOnly) => one(sel, name, () => [overrideField(name, key, fallback)], inspectOnly);
+  const studioTab = (sel, name, tab, inspectOnly) => all(sel, el => visualStudio(el, name, tab, inspectOnly));
+
+  // Contact values target the original business field, not a disconnected text overlay.
+  const phone = () => configField('מספר טלפון', 'business', 'phoneDisplay', {dir:'ltr', set: v => {
+    state.config.business.phoneDisplay = v.trim(); state.config.business.phoneClean = v.replace(/\D/g, '');
+  }});
+  const whatsapp = () => [
+    configField('מספר וואטסאפ', 'business', 'whatsappNumber', {dir:'ltr', set: v => { state.config.business.whatsappNumber = v.replace(/\D/g, ''); }}),
+    configField('הודעה מוכנה', 'business', 'whatsappDefaultMsg', {type:'textarea'})
+  ];
+  const contactValues = [() => [phone()], whatsapp, () => [configField('כתובת דוא״ל', 'business', 'email', {dir:'ltr'})],
+    () => [configField('אזור שירות', 'business', 'serviceArea')], () => [configField('שעות פעילות', 'business', 'workingHours')]];
+  contactRows.forEach(([id, title, icon], i) => {
+    const val = $(id);
+    const row = val.closest('li');
+    const label = row.querySelector('.contact-list-text > span');
+    const field = () => overrideField('כותרת השורה', label.dataset.cmsText, () => label.dataset.cmsDefaultText);
+    const pictogram = () => overrideField('סמל השורה (טקסט או אימוג׳י)', `contact-icon:${id}`, () => icon, 25);
+    visualFields(row, title, () => [field(), ...contactValues[i](), pictogram()]);
+    visualFields(row.querySelector('.contact-list-icon'), title, () => [pictogram()]);
+    visualFields(val, title, i === 1 ? () => [overrideField('כיתוב הקישור', 'contactWaAction', () => val.dataset.cmsDefaultText), ...whatsapp()] : contactValues[i]);
+    if (!val.matches('a[href]')) { val.tabIndex = 0; val.dataset.visualTab = ''; }
+  });
+  for (const [sel, prefix, label] of [['.contact-info-card','contactCard','פרטי התקשרות'], ['.contact-form-card','formCard','הצעת מחיר']]) {
+    text(`${sel} > h3`, `כותרת ${label}`, 'sections', `${prefix}Title`);
+    const p = document.querySelector(`${sel} > p`);
+    if (p?.dataset.cmsText) visualFields(p, `תיאור ${label}`, () => [{...overrideField(`תיאור ${label}`, p.dataset.cmsText, () => p.dataset.cmsDefaultText, 500), type:'textarea'}]);
+    else text(`${sel} > p`, `תיאור ${label}`, 'sections', `${prefix}Desc`, {type:'textarea'});
+  }
+  all('#lead-form [data-cms-placeholder-key]', el => visualFields(el, `עריכת שדה ${document.querySelector(`label[for="${el.id}"]`)?.dataset.cmsDefaultText || ''}`, () => [
+    overrideField('טקסט רמז בשדה', el.dataset.cmsPlaceholderKey, () => el.dataset.cmsDefaultPlaceholder, 500)
+  ]));
+  refreshLeadMenuEditor();
+  text('#send-wa-btn', 'כפתור שליחה מהירה בוואטסאפ', 'sections', 'formWaBtnText');
+  text('#send-form-btn', 'כפתור השארת פנייה', 'sections', 'formSubmitBtnText');
+
+  // Built-in links keep known anchors. Extra links use the existing validated layout fields.
+  const moveOptions = NAV_SECTIONS.map((id, i) => [String(i), `מיקום ${i + 1}`]);
+  const navFields = key => [
+    {label:'שם קישור', get:() => ensureCms().navLinks[key].label, set:v => { ensureCms().navLinks[key].label = shortText(v) || SITE_SECTIONS[key]; }},
+    {label:'הצגת קישור', type:'checkbox', get:() => ensureCms().navLinks[key].visible !== false, set:v => { ensureCms().navLinks[key].visible = v; }},
+    {label:'מיקום בתפריט הראשי', type:'select', options:moveOptions, get:() => String(readLayout(state.config.cms).navOrder.indexOf(key)), set:v => {
+      const order = readLayout(state.config.cms).navOrder.filter(x => x !== key);
+      order.splice(Number(v), 0, key); layoutField('', 'navOrder').set(order);
+    }}
+  ];
+  all('#main-nav a, .footer-links a', el => {
+    if (el.hasAttribute('data-structured-link')) {
+      const i = Number(el.dataset.structuredLink);
+      visualFields(el, 'עריכת קישור נוסף', () => [
+        listLayoutField('שם הקישור','extraLinks',i,'label'), listLayoutField('יעד (קישור HTTPS או עוגן באתר)','extraLinks',i,'url',{dir:'ltr'}),
+        listLayoutField('הצג קישור','extraLinks',i,'visible',{type:'checkbox',get:() => readLayout(state.config.cms).extraLinks[i]?.visible !== false}),
+        listLayoutField('מיקום הקישור','extraLinks',i,'area',{type:'select',options:[['header','תפריט עליון'],['footer','תפריט תחתון'],['both','שניהם']]})
+      ]);
+      return;
+    }
+    const key = el.getAttribute('href')?.slice(1);
+    if (NAV_SECTIONS.includes(key)) visualFields(el, `קישור בתפריט: ${el.textContent.trim()}`, () => navFields(key));
+  });
+  studioTab('#main-nav, .footer-links', 'סדר תפריטים וקישורים נוספים', 'panel-layout');
+  one('#menu-toggle', 'כפתור פתיחת התפריט', () => [
+    overrideField('שם הכפתור כשהתפריט סגור', 'visual:menuOpen', () => 'פתח תפריט'),
+    overrideField('שם הכפתור כשהתפריט פתוח', 'visual:menuClose', () => 'סגור תפריט')
+  ], true);
+  // Keep the hamburger a real toggle; an adjacent pencil opens its own editor on touch.
+  const navTools = $('menu-edit-tools');
+  navTools.hidden = false;
+  navTools.onclick = () => visualEditors.get($('menu-toggle'))?.edit();
+
+  // Sections, cards, pictures, form labels, links and meaningful nested content.
+  for (const [id,label] of Object.entries(SITE_SECTIONS)) {
+    const visible = visibilityKeys[id];
+    visualFields($(id), `אזור ${label}`, () => [
+      {label:'רקע האזור',type:'select',options:[['original','ברירת מחדל'],['plain','נקי'],['soft','רך'],...(['top','site-stats','process'].includes(id)?[]:[['navy','כחול כהה']])],
+        get:() => $(id).dataset.surface || 'original', set:v => {
+          const cms = ensureCms(); cms.layout = {...objectMap(cms.layout), surfaces:{...readLayout(cms).surfaces, [id]:v}};
+        }},
+      ...(visible ? [{label:'הצג אזור',type:'checkbox',get:() => ensureCms().visibility[visible] !== false,set:v => { ensureCms().visibility[visible] = v; }}] : [])
+    ]);
+  }
+  const sections = {'services':'services','projects':'projects','process':'process','site-why':'why','testimonials':'testimonials','faq':'faq','contact':'contact'};
+  for (const [id,key] of Object.entries(sections)) {
+    text(`#${id} .section-header .section-eyebrow`, 'כיתוב מעל הכותרת', 'sections', `${key}Eyebrow`);
+    text(`#${id} .section-header h2`, 'כותרת האזור', 'sections', `${key}Title`);
+    text(`#${id} .section-header p`, 'תיאור האזור', 'sections', `${key}Desc`, {type:'textarea'});
+  }
+  all('.brand-logo .brand-mark', el => visualRegister(el, 'תמונת לוגו', () => $('cms-brand-icon-input')?.click()));
+  for (const [id,key,label] of [['brand-kicker','brandKicker','מיתוג'],['brand-first','brandFirst','שם פרטי'],['brand-last','brandLast','שם משפחה'],['brand-subtitle','subtitle','תת־כותרת']]) text(`#${id}`, label, 'business', key);
+  text('#hero-phone-prompt', 'טקסט לפני מספר הטלפון', 'hero', 'phonePrompt');
+  for (const id of ['hero-phone-num','header-phone-text']) one(`#${id}`, 'מספר טלפון', () => [phone()]);
+  for (const [key,id,title] of [['mobileCallText','mobile-call-btn','כפתור חיוג בנייד'],['mobileWaText','mobile-wa-btn','כפתור וואטסאפ בנייד']]) one(`#${id}`, title, () => [overrideField('כיתוב הכפתור',key,() => $(id).dataset.cmsDefaultText), ...(key === 'mobileCallText' ? [phone()] : whatsapp())]);
+  one('#hero-secondary-cta','כפתור משני', () => [configField('כיתוב','hero','secondaryCta'), layoutField('יעד (HTTPS או עוגן)', 'secondaryTarget', {dir:'ltr'})]);
+  text('#footer-year','טקסט זכויות יוצרים','business','footerText');
+  studioTab('#footer-brand', 'שם העסק ותיאורו', 'panel-business');
+  studioTab('.site-announcement-bar', 'פס הודעה', 'panel-design');
+  studioTab('#social-links a', 'קישורי רשתות חברתיות', 'panel-business');
+  all('.faq-item', el => {
+    const i = Number(el.dataset.configIndex);
+    for (const [selector,key,label] of [['.faq-question','question','שאלה נפוצה'], ['.faq-answer','answer','תשובה']]) {
+      visualFields(el.querySelector(selector), label, () => [{label,type:'textarea',get:() => state.config.faqs[i]?.[key] || '',set:v => { if (state.config.faqs[i]) state.config.faqs[i][key] = v; }}], key === 'question');
+    }
+  });
+  all('.service-card .service-link', el => visualFields(el,'כיתוב קישור הצעת מחיר',() => [{label:'כיתוב הקישור בכל כרטיסי השירותים',get:() => ensureCms().serviceLinkText,set:v => { ensureCms().serviceLinkText = v; }}]));
+  all('.service-card .service-icon', el => {
+    const idx = [...$('services-grid').children].indexOf(el.closest('.service-card'));
+    visualFields(el, 'סמל השירות', () => [{label:'סמל',type:'select',options:[['layers','שכבות'],['paint','צביעה'],['wrench','כלי עבודה'],['building','בניין'],['shield','מגן'],['sun','שמש']],
+      get:() => state.config.services[idx]?.icon || 'wrench', set:v => { if (state.config.services[idx]) state.config.services[idx].icon = v; }}]);
+  });
+  all('.cms-extra-panel', el => {
+    const i = Number(el.dataset.extraPanelIndex);
+    visualFields(el, 'אזור תוכן נוסף', () => [
+      listLayoutField('כותרת','panels',i,'title'), listLayoutField('טקסט','panels',i,'copy',{type:'textarea'}),
+      listLayoutField('כיתוב כפתור','panels',i,'button'), listLayoutField('יעד הכפתור','panels',i,'url',{dir:'ltr'}),
+      listLayoutField('תמונה','panels',i,'image',{type:'image',allowReset:true}), listLayoutField('תיאור תמונה','panels',i,'alt')
+    ]);
+  });
+  all('.stat-item, .service-card, .project-card, .process-card, .why-card, .testimonial-card, .cms-extra-panel, #hero-showcase', card => {
+    card.querySelectorAll('img, h2, h3, p, .btn, .stat-value, .stat-label, .process-step, .project-cat-badge, .project-location, .testimonial-author > *, .hero-card-caption strong, .hero-slide-badge, #hero-slide-location, [role="button"]').forEach(el => {
+      if (!el.hasAttribute('data-visual-edit')) visualPencil(el, card);
+    });
+  });
+  all('#hero-open-image', el => visualRegister(el, 'עריכת התמונה המוצגת', () => $('hero-showcase')?.querySelector(':scope > .live-edit-pencil')?.click(), true));
+  mountHeroControlEditors();
+  one('#theme-toggle-btn','כפתור יום ולילה', () => themeFields(), true);
+  for (const [id,label] of [['scroll-top-btn','גלילה לראש הדף'], ['scroll-bottom-btn','גלילה לתחתית הדף']]) {
+    override(`#${id}`, 'כיתוב כפתור גלילה', `visual:${id}`, () => label, true);
+  }
+  ['#header-share-btn','#hero-share-btn','#mobile-share-btn','#footer-share-btn'].forEach(sel => one(sel,'כפתור שיתוף', () => shareFields(), true));
+  shareContent.forEach(([k,sel]) => override(sel,'כיתוב בחלון השיתוף',`visual:${k}`, () => shareDefaults.get(k), false));
+  visualFields($("share-mail-to"), 'שדה כתובת נמען', () => [overrideField('טקסט רמז', 'visual:shareMailPlaceholder', () => 'מייל הנמען לשליחה (אופציונלי)')]);
+  // Legacy label targets are kept stable. Core form/menu toggles stay devices' default elsewhere.
+}
+function themeFields() {
+  return [['gold','צבע מותג','#C69749'],['navy','צבע רקע כהה','#0F2138'],['bgLight','רקע מצב יום','#FFFFFF'],['bgDark','רקע מצב לילה','#0B1320']].map(([key,label,base]) => ({
+    label,type:'color',get:() => safeHex(ensureCms().theme[key],base), set:v => { ensureCms().theme[key] = v; }
+  }));
+}
+function shareFields() {
+  return [configField('כותרת שנשלחת בשיתוף','business','shareTitle'), configField('טקסט שנשלח בשיתוף','business','shareText',{type:'textarea'}),
+    ...shareContent.map(([key]) => overrideField(`חלון שיתוף: ${shareDefaults.get(key) || ''}`, `visual:${key}`, () => shareDefaults.get(key),500))];
+}
+function mountHeroControlEditors() {
+  const interval = () => [{label:'מהירות החלפה (2 עד 20 שניות)', get:() => state.config.hero.slideInterval ?? 4.5, set:v => { state.config.hero.slideInterval = Math.min(20, Math.max(2, Number(v) || 4.5)); }}];
+  document.querySelectorAll('#hero-autoplay-btn, .hero-slide-nav, .hero-dot, #hero-slide-counter').forEach(el => visualFields(el, 'עריכת קצב מצגת התמונות', interval, true));
 }
 
 function renderAdminLayoutEditor() {
@@ -4523,7 +4948,7 @@ function setupEventListeners() {
     const setMenu = (open) => {
       nav.classList.toggle("open", open);
       toggle.setAttribute("aria-expanded", String(open));
-      toggle.setAttribute("aria-label", open ? "סגור תפריט" : "פתח תפריט");
+      updateMenuToggleLabel(toggle, open);
     };
     toggle.onclick = () => {
       const open = !nav.classList.contains("open");
@@ -4542,9 +4967,11 @@ function setupEventListeners() {
       }
     });
     document.addEventListener("click", (e) => {
+      if (state.liveEditMode && e.target.closest('#cms-ctx-backdrop, #live-edit-drawer, #menu-edit-tools')) return;
       if (!nav.contains(e.target) && !toggle.contains(e.target)) setMenu(false);
     });
     document.addEventListener("focusin", (e) => {
+      if (state.liveEditMode && e.target.closest('#cms-ctx-backdrop, #live-edit-drawer, #menu-edit-tools')) return;
       if (!nav.contains(e.target) && !toggle.contains(e.target)) setMenu(false);
     });
     const compact = matchMedia("(max-width: 1120px)");

@@ -736,14 +736,12 @@ body.dark-mode .admin-tab-btn.active { background: var(--gold); border-color: va
 /* Live Inline Edit Mode */
 body.live-edit-mode [data-live-editable] {
   position: relative;
-  outline: 1.5px dashed rgba(198, 151, 73, 0.55);
   outline-offset: 4px;
   border-radius: 10px;
 }
 body.live-edit-mode [data-live-editable]:hover,
 body.live-edit-mode [data-live-editable].live-editing-active {
-  outline: 2.5px solid var(--gold);
-  box-shadow: 0 0 0 4px rgba(198, 151, 73, 0.18);
+  box-shadow: 0 0 0 4px rgba(255, 148, 31, 0.16);
 }
 .live-edit-pencil {
   display: none;
@@ -1072,7 +1070,6 @@ body.live-edit-mode select {
 }
 
 body.live-edit-mode.cms-text-edit-mode [data-cms-text] {
-  outline: 1.5px dashed rgba(198, 151, 73, 0.72);
   outline-offset: 2px;
   border-radius: 5px;
   cursor: pointer !important;
@@ -1445,3 +1442,45 @@ body.dark-mode .section-eyebrow { color: #F3D59B; }
   .admin-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .admin-tab-btn { min-height: 38px; padding: 5px 6px; text-align: start; font-size: .78rem; }
 }
+
+/* Admin-only in-place targets. Outlines do not change layout or the visitor view. */
+body.live-edit-mode { --visual-edit-edge: #ff941f; }
+body.live-edit-mode:not(.dark-mode) { --visual-edit-edge: #cf6000; }
+body.live-edit-mode :is([data-live-editable], [data-visual-edit], [data-cms-text]) {
+  outline: 2px dashed var(--visual-edit-edge);
+  outline-offset: -1px;
+}
+body.live-edit-mode :is([data-live-editable], [data-visual-edit], [data-cms-text]):is(:hover, :focus-visible, .live-editing-active, .cms-inspected-target) {
+  outline: 2px dashed var(--visual-edit-edge);
+  outline-offset: 1px;
+}
+body.live-edit-mode :is(section, .contact-list li, #main-nav.open)[data-visual-edit] { outline-offset: -3px; }
+body.live-edit-mode.cms-text-edit-mode :is([data-visual-edit], [data-cms-text]) { cursor: pointer; }
+body.live-edit-mode .live-edit-pencil { background: var(--visual-edit-edge); color: #17283b; }
+body.live-edit-mode .live-edit-pencil:hover,
+body.live-edit-mode .live-edit-pencil:focus-visible { background: #ffbd71; }
+body.live-edit-mode #lead-service[hidden], .lead-menu-editor[hidden], .menu-edit-tools[hidden] { display: none !important; }
+body.live-edit-mode #main-nav a:not([hidden]),
+body.live-edit-mode .footer-links a:not([hidden]) { padding-inline: 4px; }
+body.live-edit-mode #main-nav.open a:not([hidden]) { width: 100%; padding: 5px 10px; }
+body.live-edit-mode .contact-list li[data-visual-edit] { border-radius: 8px; padding: 4px 6px; }
+body.live-edit-mode .contact-list-text :is(strong,a,span)[data-visual-edit] { width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
+body.live-edit-mode #lead-form .form-group :is(input, textarea)[data-visual-edit] { width: 100%; }
+.lead-menu-editor { position: relative; border-radius: 8px; background: var(--surface); }
+.lead-menu-editor summary { min-height: 46px; padding: 9px 12px; padding-inline-end: 50px; cursor: pointer; border-radius: 8px; }
+.lead-menu-hint { display: block; padding-inline-start: 14px; margin-block-start: 2px; font-size: .76rem; color: var(--text-muted); }
+.lead-menu-options { display: grid; gap: 7px; padding: 8px; max-height: 420px; overflow-y: auto; }
+.lead-option-edit { font: inherit; color: var(--text); background: var(--surface-muted); border: 0; border-radius: 6px; text-align: start; padding: 8px 12px; min-height: 40px; cursor: pointer; overflow-wrap: anywhere; }
+.lead-option-edit:focus-visible, .lead-option-edit:hover { background: var(--surface); }
+.lead-menu-edit-all, .menu-edit-tools { display: inline-grid; place-items: center; padding: 0; width: 35px; height: 35px; border: 1px solid var(--visual-edit-edge); border-radius: 7px; background: var(--surface); color: var(--text); font-weight: 900; cursor: pointer; }
+.lead-menu-edit-all { position: absolute; inset-block-start: 6px; inset-inline-end: 6px; }
+.menu-edit-tools { display: none; }
+@media (max-width: 1120px) {
+  body.live-edit-mode .menu-edit-tools:not([hidden]) { display: inline-grid; width: 26px; height: 30px; }
+}
+
+body.live-edit-mode .cms-inspected-target { outline: 2px dashed var(--visual-edit-edge) !important; }
+.live-edit-feedback:empty { display: none; }
+.live-edit-feedback { padding: 8px 16px; font-size: .84rem; overflow-wrap: anywhere; }
+.live-edit-feedback[data-tone="error"] { background: #7f1d1d; color: #fff; }
+.live-edit-feedback[data-tone="success"] { background: #14532d; color: #fff; }
