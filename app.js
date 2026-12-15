@@ -1,11 +1,25 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import {
-  getAuth, signInWithPopup, signInWithRedirect, getRedirectResult, GoogleAuthProvider, signOut, onAuthStateChanged
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
-import {
-  initializeFirestore, getFirestore, memoryLocalCache,
-  doc, getDoc, getDocs, setDoc, deleteDoc, collection, onSnapshot, query, orderBy, writeBatch
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+// Keep the public site independent of the optional Firebase network dependency.
+let firebaseSdkPromise;
+const firebaseSdkUrl = "https://www.gstatic.com/firebasejs/10.7.1/";
+let initializeApp, getAuth, signInWithPopup, signInWithRedirect, getRedirectResult,
+  GoogleAuthProvider, signOut, onAuthStateChanged, initializeFirestore, getFirestore,
+  memoryLocalCache, doc, getDoc, getDocs, setDoc, deleteDoc, collection, onSnapshot,
+  query, orderBy, writeBatch, runTransaction;
+
+function loadFirebaseSdk() {
+  firebaseSdkPromise ??= Promise.all([
+    import(`${firebaseSdkUrl}firebase-app.js`),
+    import(`${firebaseSdkUrl}firebase-auth.js`),
+    import(`${firebaseSdkUrl}firebase-firestore.js`)
+  ]).then(([a, b, c]) => {
+    ({ initializeApp } = a);
+    ({ getAuth, signInWithPopup, signInWithRedirect, getRedirectResult,
+      GoogleAuthProvider, signOut, onAuthStateChanged } = b);
+    ({ initializeFirestore, getFirestore, memoryLocalCache, doc, getDoc, getDocs,
+      setDoc, deleteDoc, collection, onSnapshot, query, orderBy, writeBatch, runTransaction } = c);
+  });
+  return firebaseSdkPromise;
+}
 
 import { firebaseConfig, ADMIN_EMAILS, isFirebaseConfigured, getActiveFirebaseConfig } from "./firebase-config.js";
 import { DEFAULT_SITE_CONFIG, DEFAULT_PROJECTS } from "./default-data.js";
@@ -52,8 +66,8 @@ const DEFAULT_SECTIONS = {
   contactCardDesc: "זמינים לייעוץ ראשוני, הצעות מחיר ותיאום פגישה בשטח.",
   formCardTitle: "בקשה להצעת מחיר",
   formCardDesc: "מלאו כמה פרטים קצרים — ניתן לשלוח ישירות בוואטסאפ או להשאיר פנייה באתר.",
-  formWaBtnText: "💬 שליחה מהירה בוואטסאפ",
-  formSubmitBtnText: "📩 השארת פנייה"
+  formWaBtnText: "שליחה מהירה בוואטסאפ",
+  formSubmitBtnText: "השארת פנייה"
 };
 
 const state = {
@@ -70,25 +84,42 @@ const state = {
   unsubAdminSecrets: null,
   draftConfig: null,
   draftProjects: null,
+  studioBaseConfig: null,
+  studioBaseProjects: null,
+  studioCloudReady: false,
+  studioProjectsReady: false,
   cloudProjects: [],
   autoNumberedImages: [],
   heroSlides: [],
   heroSlideIndex: 0,
   heroTimer: null,
   heroPaused: false,
+  heroAutoEnabled: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  heroTransition: null,
   liveEditMode: false,
   liveEditSession: null,
   liveSessionSnapshot: null,
   liveSessionDirty: false,
   clickTextEditEnabled: true,
   studioHasUnsaved: false,
-  lastJsonRollback: null,
-  lastCustomHtmlTop: null,
-  lastCustomHtmlBottom: null,
-  lastCustomJs: ""
+  lastJsonRollback: null
 };
 
-const IS_SAFE_MODE = new URLSearchParams(window.location.search).get("safemode") === "1";
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const isPlaceholder = (value) => /^\s*\[/.test(String(value || ""));
+const publishedTestimonials = () => (state.config.testimonials || []).filter(t =>
+  t?.name?.trim() && t?.quote?.trim() && !isPlaceholder(t.name) && !isPlaceholder(t.quote)
+);
+const publishedFaqs = () => (state.config.faqs || []).filter(f =>
+  f?.question?.trim() && f?.answer?.trim() && !isPlaceholder(f.answer)
+);
+const safeHex = (value, fallback) => /^#[0-9a-f]{3,8}$/i.test(String(value)) && [4,5,7,9].includes(value.length) ? value : fallback;
+function httpsUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password ? url.href : "";
+  } catch { return ""; }
+}
 
 function mergeCmsConfig(parsedCms = {}) {
   const baseCms = structuredClone(DEFAULT_SITE_CONFIG.cms || {});
@@ -200,7 +231,9 @@ function escapeHtml(str = "") {
 }
 
 function buildWhatsAppUrl(number, text) {
-  const clean = String(number || "972532120390").replace(/\D/g, "");
+  let clean = String(number || "972532120390").replace(/\D/g, "");
+  if (clean.startsWith("00")) clean = clean.slice(2);
+  else if (/^0\d{8,9}$/.test(clean)) clean = `972${clean.slice(1)}`;
   return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
 }
 
@@ -231,15 +264,19 @@ function setCloudStatus(status, text) {
   if (lbl) lbl.textContent = text;
 }
 
+// Older Firestore seed documents retain these paths. Resolve them without overwriting the documents.
+const legacyPhotos = new Map([
+  ["./assets/images/work-deck.jpg", "./2.jpg"],
+  ["./assets/images/work-fence.jpg", "./3.jpg"],
+  ["./assets/images/work-walkway.jpg", "./1.jpg"]
+]);
+const preservedPhoto = path => legacyPhotos.get(path) || path;
+const knownPhoto = path => DEFAULT_PROJECTS.find(p => p.image === path);
+const publicValue = val => isPlaceholder(val) ? "" : (val || "");
 function getProjectImages(proj) {
-  const list = [];
-  if (proj?.image) list.push(proj.image);
-  if (Array.isArray(proj?.images)) {
-    proj.images.forEach((img) => {
-      if (img && !list.includes(img)) list.push(img);
-    });
-  }
-  return list.length ? list : ["./icon.svg"];
+  const photos = [proj?.image, ...(Array.isArray(proj?.images) ? proj.images : [])]
+    .filter(img => typeof img === "string" && img.trim()).map(preservedPhoto);
+  return photos.length ? [...new Set(photos)] : ["./icon.svg"];
 }
 
 async function compressImageForFirestore(file, maxWidth = 1150, maxBase64Len = 650000) {
@@ -286,6 +323,7 @@ function getGithubRepoInfo() {
 }
 
 async function discoverNumberedImages() {
+  if (!navigator.onLine) return state.autoNumberedImages;
   const { owner, repo } = getGithubRepoInfo();
   const found = [];
 
@@ -339,16 +377,14 @@ async function discoverNumberedImages() {
 }
 
 function rebuildMergedProjects() {
-  const cloudAll = state.cloudProjects || [];
+  // Normalize displayed image aliases without changing the Firestore baseline used for conflict checks.
+  const cloudAll = (state.cloudProjects || []).map(project => ({...project}));
   const cloudById = new Map(cloudAll.map((p) => [String(p.id), p]));
 
   const referencedPaths = new Set();
-  cloudAll.forEach((p) => {
-    if (p.image) referencedPaths.add(String(p.image).toLowerCase());
-    if (Array.isArray(p.images)) {
-      p.images.forEach((im) => referencedPaths.add(String(im).toLowerCase()));
-    }
-  });
+  cloudAll.forEach(p => getProjectImages(p).forEach(im => referencedPaths.add(im.toLowerCase())));
+  const defaults = cloudAll.length === 0 ? structuredClone(DEFAULT_PROJECTS) : [];
+  for (const project of defaults) referencedPaths.add(project.image.toLowerCase());
 
   const visibleCloud = cloudAll.filter((p) => !p.hidden);
   const autoExtras = [];
@@ -368,28 +404,26 @@ function rebuildMergedProjects() {
     }
     if (referencedPaths.has(img.path.toLowerCase())) return;
 
+    const known = knownPhoto(img.path);
     autoExtras.push({
       id: autoId,
       order: img.num,
-      title: `עבודה #${img.num}`,
-      category: ensureCms().defaultAutoCategory || "עבודות מהשטח",
+      title: known?.title || `עבודה #${img.num}`,
+      category: known?.category || ensureCms().defaultAutoCategory || "עבודות מהשטח",
       location: "",
-      description: "",
+      description: known?.description || "",
       image: img.path,
       images: [img.path],
       isAutoDetected: true
     });
   });
 
-  const combined = [...visibleCloud, ...autoExtras].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-  if (combined.length > 0) state.projects = combined;
-  else if (cloudAll.length === 0) state.projects = structuredClone(DEFAULT_PROJECTS);
-  else state.projects = [];
+  state.projects = [...visibleCloud, ...defaults, ...autoExtras].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
   renderProjects(state.activeCategory);
   refreshHeroSlideshow();
-  if ($("admin-studio-modal")?.classList.contains("open")) {
-    state.draftProjects = structuredClone(state.projects);
+  if ($("admin-studio-modal")?.classList.contains("open") && !state.studioHasUnsaved) {
+    captureStudioProjects();
     renderAdminProjectsEditor();
   }
 }
@@ -443,66 +477,18 @@ function applyCmsTheme(theme = {}) {
   }
   const rad = Math.max(6, Math.min(30, Number(theme.radius) || 16));
   const scale = Math.max(85, Math.min(120, Number(theme.fontScale) || 100));
-  const safeCustomCss = IS_SAFE_MODE ? "" : String(theme.customCss || "").replace(/<\/style/gi, "");
   styleEl.textContent = `
     html { font-size: ${scale}%; }
     :root {
-      --gold: ${theme.gold || "#C69749"};
-      --navy: ${theme.navy || "#0F2138"};
-      --bg: ${theme.bgLight || "#FFFFFF"};
+      --gold: ${safeHex(theme.gold, "#C69749")};
+      --navy: ${safeHex(theme.navy, "#0F2138")};
+      --bg: ${safeHex(theme.bgLight, "#FFFFFF")};
       --radius-md: ${rad}px;
     }
     body.dark-mode {
-      --bg: ${theme.bgDark || "#0B1320"};
+      --bg: ${safeHex(theme.bgDark, "#0B1320")};
     }
-    ${safeCustomCss}
   `;
-}
-
-function applyCmsCustomCode(forceRunJs = false) {
-  const cc = ensureCms().customCode || {};
-  const enabled = cc.enabled !== false && !IS_SAFE_MODE;
-
-  const topHost = $("cms-custom-html-top");
-  if (topHost) {
-    const htmlTop = enabled ? String(cc.htmlTop || "").trim() : "";
-    topHost.hidden = !htmlTop;
-    if (state.lastCustomHtmlTop !== htmlTop) {
-      topHost.innerHTML = htmlTop;
-      state.lastCustomHtmlTop = htmlTop;
-    }
-  }
-
-  const bottomHost = $("cms-custom-html-bottom");
-  if (bottomHost) {
-    const htmlBottom = enabled ? String(cc.htmlBottom || "").trim() : "";
-    bottomHost.hidden = !htmlBottom;
-    if (state.lastCustomHtmlBottom !== htmlBottom) {
-      bottomHost.innerHTML = htmlBottom;
-      state.lastCustomHtmlBottom = htmlBottom;
-    }
-  }
-
-  window.HADAD_360 = {
-    state,
-    renderAllPublicSections,
-    showToast,
-    openAdminStudio,
-    setLiveEditMode
-  };
-
-  const jsCode = enabled ? String(cc.js || "").trim() : "";
-  if (jsCode && (forceRunJs || jsCode !== state.lastCustomJs)) {
-    state.lastCustomJs = jsCode;
-    try {
-      new Function("api", jsCode)(window.HADAD_360);
-    } catch (err) {
-      console.error("Custom Firebase JS Error:", err);
-      showToast(`⚠️ שגיאה בקוד ה-JS המותאם: ${err.message}`, "error");
-    }
-  } else if (!jsCode) {
-    state.lastCustomJs = "";
-  }
 }
 
 function registerInlineCmsTextTargets() {
@@ -513,6 +499,7 @@ function registerInlineCmsTextTargets() {
   };
 
   const explicit = [
+    ["skipLink", ".skip-link"],
     ["hdrPhoneLabel", "#header-phone-btn > span:first-child"],
     ["hdrWaText", "#header-wa-btn"],
     ["installPwaText", "#install-pwa-btn"],
@@ -567,7 +554,7 @@ function applyCmsToDom() {
   const brandMark = document.querySelector(".brand-mark");
   if (brandMark) brandMark.src = iconSrc;
   document.querySelector('link[rel="icon"]')?.setAttribute("href", iconSrc);
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute("href", iconSrc);
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute("href", cms.brandIcon || "./icon.png");
 
   // 2. עיצוב ו-CSS חי
   applyCmsTheme(cms.theme || {});
@@ -581,10 +568,16 @@ function applyCmsToDom() {
     if ($("site-announcement-text")) $("site-announcement-text").textContent = cms.announcement?.text || "";
   }
 
-  // 4. תפריט ניווט עליון ותחתון
+  // Keep nav in sync with hidden/empty sections.
+  const sectionVisibility = { services: "showServices", projects: "showProjects", process: "showProcess",
+    testimonials: "showTestimonials", faq: "showFaq", contact: "showContact" };
+  const hasTestimonials = publishedTestimonials().length > 0;
+  const hasFaqs = publishedFaqs().length > 0;
   const navMap = cms.navLinks || {};
   Object.entries(navMap).forEach(([secId, cfg]) => {
-    const isVis = cfg?.visible !== false;
+    if (!Object.hasOwn(sectionVisibility, secId)) return;
+    const isVis = cfg?.visible !== false && cms.visibility?.[sectionVisibility[secId]] !== false &&
+      (secId !== "testimonials" || hasTestimonials) && (secId !== "faq" || hasFaqs);
     document.querySelectorAll(`.main-nav a[href="#${secId}"], .footer-links a[href="#${secId}"]`).forEach((a) => {
       a.hidden = !isVis;
       if (cfg?.label) a.textContent = cfg.label;
@@ -594,13 +587,13 @@ function applyCmsToDom() {
   // 5. הצגה/הסתרה של סקציות ורכיבים
   const v = cms.visibility || {};
   const setHidden = (el, hide) => { if (el) el.hidden = Boolean(hide); };
-  setHidden(document.querySelector(".stats-section"), v.showStats === false);
+  setHidden(document.querySelector(".stats-section"), v.showStats === false || $("stats-grid")?.dataset.count === "0");
   setHidden($("services"), v.showServices === false);
   setHidden($("projects"), v.showProjects === false);
   setHidden($("process"), v.showProcess === false);
   setHidden($("why-grid")?.closest("section"), v.showWhyUs === false);
-  setHidden($("testimonials"), v.showTestimonials === false);
-  setHidden($("faq"), v.showFaq === false);
+  setHidden($("testimonials"), v.showTestimonials === false || !hasTestimonials);
+  setHidden($("faq"), v.showFaq === false || !hasFaqs);
   setHidden($("contact"), v.showContact === false);
   setHidden(document.querySelector(".hero-media"), v.showHeroShowcase === false);
   const waBtn = $("floating-wa");
@@ -642,11 +635,11 @@ function applyCmsToDom() {
   document.querySelectorAll("[data-cms-placeholder-key]").forEach((inp) => {
     const phKey = inp.dataset.cmsPlaceholderKey;
     const customPh = overrides[phKey];
-    inp.placeholder = (customPh !== undefined && customPh !== "") ? customPh : (inp.dataset.cmsDefaultPlaceholder || "");
+    inp.placeholder = (typeof customPh === "string" && customPh !== "") ? customPh : (inp.dataset.cmsDefaultPlaceholder || "");
   });
+  renderStructuredLayout(cms);
 
-  // 7. קוד HTML ו-JS חי בענן
-  applyCmsCustomCode(false);
+
 }
 
 function renderAllPublicSections() {
@@ -666,6 +659,7 @@ function renderAllPublicSections() {
 
 function renderBusinessAndHero() {
   const b = { ...DEFAULT_SITE_CONFIG.business, ...(state.config.business || {}) };
+  document.querySelector(".brand-logo")?.setAttribute("aria-label", [b.brandKicker || "HADAD-360",b.brandFirst,b.brandLast,b.subtitle].filter(Boolean).join(" "));
   const h = { ...DEFAULT_SITE_CONFIG.hero, ...(state.config.hero || {}) };
   const setText = (id, val) => { const el = $(id); if (el) el.textContent = val; };
   const setHref = (id, val) => { const el = $(id); if (el) el.href = val; };
@@ -703,8 +697,11 @@ function renderBusinessAndHero() {
   const directMailBody = encodeURIComponent(`שלום ${b.ownerName || "אבי"},\nהגעתי דרך האתר ואשמח לקבל פרטים והצעת מחיר עבור:\n`);
   setHref("contact-email-link", b.email ? `mailto:${b.email}?subject=${directMailSubject}&body=${directMailBody}` : "#contact");
   setText("contact-email-link", b.email || "");
-  setText("contact-area", b.serviceArea || "");
-  setText("contact-hours", b.workingHours || "");
+  for (const [id, val] of [["contact-area", b.serviceArea], ["contact-hours", b.workingHours]]) {
+    setText(id, publicValue(val));
+    const row = $(id)?.closest("li");
+    if (row) row.hidden = !publicValue(val);
+  }
 
   setHref("floating-wa", waHref);
   setHref("mobile-call-btn", telHref);
@@ -716,11 +713,11 @@ function renderBusinessAndHero() {
   const socialEl = $("social-links");
   if (socialEl) {
     socialEl.innerHTML = "";
-    if (b.facebookUrl) {
-      socialEl.innerHTML += `<a class="btn btn-outline-light btn-sm" href="${escapeHtml(b.facebookUrl)}" target="_blank" rel="noopener noreferrer">פייסבוק</a>`;
+    if (httpsUrl(b.facebookUrl)) {
+      socialEl.innerHTML += `<a class="btn btn-outline-light btn-sm" href="${escapeHtml(httpsUrl(b.facebookUrl))}" target="_blank" rel="noopener noreferrer">פייסבוק</a>`;
     }
-    if (b.instagramUrl) {
-      socialEl.innerHTML += `<a class="btn btn-outline-light btn-sm" href="${escapeHtml(b.instagramUrl)}" target="_blank" rel="noopener noreferrer">אינסטגרם</a>`;
+    if (httpsUrl(b.instagramUrl)) {
+      socialEl.innerHTML += `<a class="btn btn-outline-light btn-sm" href="${escapeHtml(httpsUrl(b.instagramUrl))}" target="_blank" rel="noopener noreferrer">אינסטגרם</a>`;
     }
   }
 }
@@ -728,7 +725,9 @@ function renderBusinessAndHero() {
 function renderStats() {
   const el = $("stats-grid");
   if (!el) return;
-  el.innerHTML = (state.config.stats || []).map((s) => `
+  const stats = (state.config.stats || []).filter(s => publicValue(s?.value));
+  el.dataset.count = String(stats.length);
+  el.innerHTML = stats.map((s) => `
     <div class="stat-item">
       <div class="stat-value">${escapeHtml(s.value)}</div>
       <div class="stat-label">${escapeHtml(s.label)}</div>
@@ -752,8 +751,10 @@ function renderServices() {
   `).join("");
 
   if (select) {
+    const selectedService = select.value;
     select.innerHTML = items.map((s) => `<option value="${escapeHtml(s.title)}">${escapeHtml(s.title)}</option>`).join("") +
-      '<option value="אחר / שיפוץ כללי">אחר / שיפוץ כללי</option>';
+      `<option value="${escapeHtml(readLayout(state.config.cms).serviceOther)}">${escapeHtml(readLayout(state.config.cms).serviceOther)}</option>`;
+    if ([...select.options].some(opt => opt.value === selectedService)) select.value = selectedService;
     grid.querySelectorAll("[data-select-service]").forEach((a) => {
       a.addEventListener("click", () => { select.value = a.dataset.selectService; });
     });
@@ -785,14 +786,16 @@ function renderProjects(category = "__ALL__") {
 
   const filterEl = $("project-filters");
   if (filterEl) {
+    const restoreFocus = filterEl.contains(document.activeElement);
     filterEl.hidden = cms.visibility?.showProjectFilters === false;
     const buttons = [
       { key: "__ALL__", label: allLabel },
       ...realCats.map((c) => ({ key: c, label: c }))
     ];
     filterEl.innerHTML = buttons.map((b) => `
-      <button type="button" class="filter-btn ${b.key === state.activeCategory ? "active" : ""}" role="tab" aria-selected="${b.key === state.activeCategory}" data-cat="${escapeHtml(b.key)}">${escapeHtml(b.label)}</button>
+      <button type="button" class="filter-btn ${b.key === state.activeCategory ? "active" : ""}" aria-pressed="${b.key === state.activeCategory}" data-cat="${escapeHtml(b.key)}">${escapeHtml(b.label)}</button>
     `).join("");
+    if (restoreFocus) filterEl.querySelector('button[aria-pressed="true"]')?.focus({ preventScroll: true });
     filterEl.querySelectorAll(".filter-btn").forEach((btn) => {
       btn.addEventListener("click", () => renderProjects(btn.dataset.cat));
     });
@@ -814,13 +817,13 @@ function renderProjects(category = "__ALL__") {
     return `
       <article class="project-card" data-project-id="${escapeHtml(p.id)}">
         <div class="project-thumb" data-open-lightbox="${idx}" tabindex="0" role="button" aria-label="הגדל תמונה: ${escapeHtml(p.title)}">
-          <img src="${escapeHtml(imgs[0])}" alt="${escapeHtml(p.title)}" loading="lazy" onerror="this.src='./icon.svg'">
+          <img src="${escapeHtml(imgs[0])}" alt="${escapeHtml(p.title)}" loading="lazy" onerror="this.onerror=null;this.src='./icon.svg'">
           ${p.category ? `<span class="project-cat-badge">${escapeHtml(p.category)}</span>` : ""}
           ${imgs.length > 1 ? `<span class="project-count-badge">📷 ${imgs.length} תמונות</span>` : ""}
         </div>
         <div class="project-body">
           <h3>${escapeHtml(p.title)}</h3>
-          ${p.location ? `<div class="project-location">📍 ${escapeHtml(p.location)}</div>` : ""}
+          ${publicValue(p.location) ? `<div class="project-location">📍 ${escapeHtml(p.location)}</div>` : ""}
           <p>${escapeHtml(p.description)}</p>
         </div>
       </article>
@@ -882,6 +885,7 @@ function buildHeroSlidesPool() {
 
 function renderHeroSlide(index, animate = true) {
   if (!state.heroSlides.length) return;
+  clearTimeout(state.heroTransition);
   state.heroSlideIndex = ((index % state.heroSlides.length) + state.heroSlides.length) % state.heroSlides.length;
   const slide = state.heroSlides[state.heroSlideIndex];
   const imgEl = $("hero-featured-img");
@@ -901,16 +905,22 @@ function renderHeroSlide(index, animate = true) {
     imgEl.alt = slide.title;
     if ($("hero-slide-cat")) $("hero-slide-cat").textContent = slide.category || "עבודות מהשטח";
     if ($("hero-featured-caption")) $("hero-featured-caption").textContent = slide.title || "";
-    if ($("hero-slide-location")) $("hero-slide-location").textContent = slide.location ? `📍 ${slide.location}` : "";
+    if ($("hero-slide-location")) $("hero-slide-location").textContent = publicValue(slide.location) ? `📍 ${slide.location}` : "";
     if ($("hero-slide-counter")) $("hero-slide-counter").textContent = state.heroSlides.length > 1 ? `${state.heroSlideIndex + 1} / ${state.heroSlides.length}` : "";
     if ($("hero-slide-desc")) $("hero-slide-desc").textContent = slide.description || "";
 
     const dotsHost = $("hero-dots");
     if (dotsHost) {
-      dotsHost.innerHTML = state.heroSlides.length > 1
-        ? state.heroSlides.map((_, i) => `<button type="button" class="hero-dot ${i === state.heroSlideIndex ? "active" : ""}" data-hero-dot="${i}" aria-label="תמונה ${i + 1}"></button>`).join("")
-        : "";
-      dotsHost.querySelectorAll("[data-hero-dot]").forEach((d) => {
+      if (dotsHost.childElementCount !== (state.heroSlides.length > 1 ? state.heroSlides.length : 0)) {
+        const focusDot = dotsHost.contains(document.activeElement);
+        dotsHost.innerHTML = state.heroSlides.length > 1
+          ? state.heroSlides.map((_, i) => `<button type="button" class="hero-dot" data-hero-dot="${i}" aria-label="תמונה ${i + 1}"></button>`).join("")
+          : "";
+        if (focusDot) (dotsHost.children[state.heroSlideIndex] || $("hero-open-image"))?.focus({ preventScroll: true });
+      }
+      dotsHost.querySelectorAll("[data-hero-dot]").forEach((d, i) => {
+        d.classList.toggle("active", i === state.heroSlideIndex);
+        d.setAttribute("aria-current", String(i === state.heroSlideIndex));
         d.onclick = (e) => {
           e.stopPropagation();
           renderHeroSlide(Number(d.dataset.heroDot));
@@ -921,21 +931,29 @@ function renderHeroSlide(index, animate = true) {
     imgEl.classList.remove("is-fading");
   };
 
-  if (animate) {
+  if (animate && !reducedMotion.matches) {
     imgEl.classList.add("is-fading");
-    setTimeout(applySlideContent, 160);
+    state.heroTransition = setTimeout(applySlideContent, 160);
   } else {
     applySlideContent();
   }
 }
 
 function restartHeroAutoplay() {
-  if (state.heroTimer) clearInterval(state.heroTimer);
-  const sec = Math.min(20, Math.max(2, Number(state.config.hero?.slideInterval || 4.5)));
-  if (state.heroSlides.length <= 1) return;
+  clearInterval(state.heroTimer);
+  const toggle = $("hero-autoplay-btn");
+  if (toggle) {
+    toggle.hidden = state.heroSlides.length <= 1;
+    toggle.textContent = state.heroAutoEnabled ? "Ⅱ" : "▶";
+    const label = state.heroAutoEnabled ? "השהיית החלפת תמונות" : "הפעלת החלפת תמונות";
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+  }
+  const sec = Math.min(20, Math.max(2, Number(state.config.hero?.slideInterval) || 4.5));
+  if (!state.heroAutoEnabled || state.heroSlides.length <= 1) return;
   state.heroTimer = setInterval(() => {
-    if (state.heroPaused || state.liveEditMode) return;
-    if ($("lightbox")?.classList.contains("open") || $("admin-studio-modal")?.classList.contains("open")) return;
+    if (state.heroPaused || state.liveEditMode || document.hidden || topDialog()) return;
+    if ($("hero-showcase")?.contains(document.activeElement)) return;
     renderHeroSlide(state.heroSlideIndex + 1, true);
   }, sec * 1000);
 }
@@ -975,7 +993,7 @@ function renderWhyUs() {
 function renderTestimonials() {
   const el = $("testimonials-grid");
   if (!el) return;
-  el.innerHTML = (state.config.testimonials || []).map((t) => `
+  el.innerHTML = publishedTestimonials().map((t) => `
     <article class="testimonial-card">
       <div class="stars" aria-label="5 מתוך 5 כוכבים">★★★★★</div>
       <p class="testimonial-quote">"${escapeHtml(t.quote)}"</p>
@@ -990,13 +1008,13 @@ function renderTestimonials() {
 function renderFaqs() {
   const el = $("faq-list");
   if (!el) return;
-  el.innerHTML = (state.config.faqs || []).map((f, idx) => `
+  el.innerHTML = publishedFaqs().map((f, idx) => `
     <div class="faq-item ${idx === 0 ? "open" : ""}">
-      <button type="button" class="faq-question" aria-expanded="${idx === 0}">
+      <button type="button" class="faq-question" aria-expanded="${idx === 0}" aria-controls="faq-answer-${idx}">
         <span>${escapeHtml(f.question)}</span>
         <span class="faq-icon" aria-hidden="true">+</span>
       </button>
-      <div class="faq-answer">${escapeHtml(f.answer)}</div>
+      <div class="faq-answer" id="faq-answer-${idx}">${escapeHtml(f.answer)}</div>
     </div>
   `).join("");
 
@@ -1014,10 +1032,11 @@ function renderFaqs() {
 function showLightboxSlide() {
   const item = state.lightboxItems[state.lightboxIndex];
   if (!item) return;
+  $("lightbox-img").onerror = (e) => { e.currentTarget.onerror = null; e.currentTarget.src = "./icon.svg"; };
   $("lightbox-img").src = item.image || "./icon.svg";
   $("lightbox-img").alt = item.title || "";
   $("lightbox-title").textContent = item.title || "";
-  const loc = item.location ? `📍 ${item.location} — ` : "";
+  const loc = publicValue(item.location) ? `📍 ${item.location} — ` : "";
   $("lightbox-desc").textContent = `${loc}${item.description || ""}`;
 }
 
@@ -1026,8 +1045,8 @@ function openLightboxWithList(items, startIdx = 0) {
   state.lightboxItems = items;
   state.lightboxIndex = startIdx;
   showLightboxSlide();
-  $("lightbox").classList.add("open");
-  document.body.style.overflow = "hidden";
+  for (const id of ["lightbox-prev", "lightbox-next"]) $(id).hidden = items.length <= 1;
+  openModal("lightbox");
 }
 
 function openLightboxForProject(projIdx) {
@@ -1042,19 +1061,64 @@ function openLightboxForProject(projIdx) {
   openLightboxWithList(flat, targetStart);
 }
 
-function closeLightbox() {
-  $("lightbox")?.classList.remove("open");
-  document.body.style.overflow = "";
+const dialogStack = [];
+const inertBackground = new Set();
+const topDialog = () => dialogStack.at(-1)?.el;
+function dialogTargets(el) {
+  return [...el.querySelectorAll('button, a[href], input:not([type="hidden"]), select, textarea, [tabindex]')]
+    .filter(node => !node.disabled && node.tabIndex >= 0 && node.getClientRects().length && !node.closest('[inert]'));
 }
+function updateDialogBackground() {
+  for (const el of inertBackground) el.inert = false;
+  inertBackground.clear();
+  const active = topDialog();
+  document.body.classList.toggle("dialog-open", Boolean(active));
+  if (!active) return;
+  for (const el of document.body.children) {
+    if (el === active || el.id === "toast-container" || el.inert || el.contains(active)) continue;
+    el.inert = true;
+    inertBackground.add(el);
+  }
+}
+function closeLightbox() { closeModal("lightbox"); }
 
 function openModal(id) {
-  $(id)?.classList.add("open");
-  document.body.style.overflow = "hidden";
+  const el = $(id);
+  if (!el || dialogStack.some(item => item.el === el)) return;
+  dialogStack.push({ el, trigger: document.activeElement });
+  el.classList.add("open");
+  updateDialogBackground();
+  (dialogTargets(el)[0] || el).focus({ preventScroll: true });
 }
 
 function closeModal(id) {
-  $(id)?.classList.remove("open");
-  document.body.style.overflow = "";
+  const el = $(id);
+  const index = dialogStack.findIndex(item => item.el === el);
+  if (index < 0) return;
+  const wasTop = topDialog() === el;
+  const [{trigger}] = dialogStack.splice(index, 1);
+  if (!wasTop && dialogStack[index] && el.contains(dialogStack[index].trigger)) dialogStack[index].trigger = trigger;
+  el.classList.remove("open");
+  if (id === "admin-studio-modal") {
+    state.draftConfig = null; state.draftProjects = null; state.lastJsonRollback = null;
+    state.studioBaseConfig = null; state.studioBaseProjects = null;
+  }
+  updateDialogBackground();
+  if (wasTop) {
+    const fallback = topDialog() ? dialogTargets(topDialog())[0] : $("main-content");
+    const target = trigger?.isConnected && trigger.getClientRects().length && !trigger.closest('[inert]') ? trigger : fallback;
+    target?.focus({ preventScroll: true });
+  }
+}
+
+function requestCloseModal(id) {
+  if (id === "admin-studio-modal") {
+    if ($("admin-studio-modal")?.getAttribute("aria-busy") === "true") return;
+    if (state.studioHasUnsaved && !confirm("לצאת מהסטודיו ללא שמירה?")) return;
+    markStudioDirty(false);
+    applyCmsTheme(ensureCms().theme || {});
+  }
+  closeModal(id);
 }
 
 // =========================================================================
@@ -1164,6 +1228,7 @@ function subscribeToAdminSecrets() {
   if (!db || !state.isAdmin) return;
   if (state.unsubAdminSecrets) state.unsubAdminSecrets();
   state.unsubAdminSecrets = onSnapshot(doc(db, "adminSecrets", "aiConfig"), (snap) => {
+    if (!state.isAdmin) return;
     if (snap.exists()) {
       const d = snap.data() || {};
       const synced = {
@@ -1176,12 +1241,6 @@ function subscribeToAdminSecrets() {
       };
       localStorage.setItem(AI_CFG_KEY, JSON.stringify(synced));
       populateAiSettingsUi();
-    } else {
-      // העלאה ראשונית אוטומטית אם כבר הזנת מפתחות בדפדפן הזה בעבר
-      const localCfg = getAiConfig();
-      if (localCfg.gemini || localCfg.groq || localCfg.openrouter || localCfg.grok || localCfg.openai) {
-        saveAiConfigToCloud(localCfg, true).catch(() => {});
-      }
     }
   }, (err) => {
     console.warn("adminSecrets snapshot error:", err.message);
@@ -1345,9 +1404,12 @@ function extractJsonObject(raw) {
 // =========================================================================
 // Firebase Cloud Sync & Auth
 // =========================================================================
-function initFirebase() {
+let firebaseStatus = "not-configured";
+async function initFirebase() {
   if (!isFirebaseConfigured()) return;
+  firebaseStatus = "loading";
   try {
+    await loadFirebaseSdk();
     app = initializeApp(firebaseConfig);
     auth = getAuth(app);
     try {
@@ -1359,8 +1421,9 @@ function initFirebase() {
       db = getFirestore(app);
     }
 
+    firebaseStatus = "ready";
     getRedirectResult(auth).then((res) => {
-      if (res?.user && isAdminEmail(res.user.email)) {
+      if (res?.user?.emailVerified && isAdminEmail(res.user.email)) {
         showToast("✅ התחברת בהצלחה כמנהל", "success");
       }
     }).catch((err) => {
@@ -1369,7 +1432,8 @@ function initFirebase() {
       }
     });
 
-    onSnapshot(doc(db, "siteConfig", "main"), (snap) => {
+    onSnapshot(doc(db, "siteConfig", "main"), { includeMetadataChanges: true }, (snap) => {
+      if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) state.studioCloudReady = true;
       if (snap.exists()) {
         if (state.liveEditSession) return;
         state.config = mergeSiteConfig(snap.data());
@@ -1381,15 +1445,16 @@ function initFirebase() {
       setCloudStatus("offline", "עובד ממטמון מקומי");
     });
 
-    onSnapshot(collection(db, "projects"), (snap) => {
-      state.cloudProjects = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    onSnapshot(collection(db, "projects"), { includeMetadataChanges: true }, (snap) => {
+      if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) state.studioProjectsReady = true;
+      state.cloudProjects = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
       fastCache.set("cloudProjects", state.cloudProjects);
       rebuildMergedProjects();
     });
 
     onAuthStateChanged(auth, (user) => {
       state.user = user;
-      state.isAdmin = Boolean(user && isAdminEmail(user.email));
+      state.isAdmin = Boolean(user?.emailVerified && isAdminEmail(user.email));
       updateAdminUiState();
 
       if (state.isAdmin) {
@@ -1400,9 +1465,18 @@ function initFirebase() {
         if (state.unsubLeads) { state.unsubLeads(); state.unsubLeads = null; }
         if (state.unsubAdminSecrets) { state.unsubAdminSecrets(); state.unsubAdminSecrets = null; }
         state.leads = [];
+        state.draftConfig = null;
+        state.draftProjects = null;
+        state.studioBaseConfig = null;
+        state.studioBaseProjects = null;
+        $("admin-layout-editor")?.replaceChildren();
+        closeModal("admin-studio-modal");
+        if ($("admin-leads-list")) $("admin-leads-list").replaceChildren();
+        if ($("fb-doc-area")) $("fb-doc-area").value = "";
+        for (const id of ["new-leads-badge", "tab-leads-count"]) if ($(id)) $(id).hidden = true;
+        try { localStorage.removeItem(AI_CFG_KEY); } catch {}
+        populateAiSettingsUi();
         if (user && !state.isAdmin) {
-          localStorage.removeItem(AI_CFG_KEY);
-          populateAiSettingsUi();
           const warn = $("admin-login-warning");
           if (warn) {
             warn.style.display = "block";
@@ -1413,7 +1487,10 @@ function initFirebase() {
       }
     });
   } catch (err) {
-    console.error("Firebase init failed:", err);
+    firebaseStatus = "unavailable";
+    auth = null; db = null;
+    setCloudStatus("offline", "חיבור הענן לא זמין");
+    console.warn("Firebase unavailable:", err?.code || err?.name);
   }
 }
 
@@ -1422,6 +1499,7 @@ function subscribeToLeads() {
   if (state.unsubLeads) state.unsubLeads();
   const leadsQ = query(collection(db, "leads"), orderBy("createdAt", "desc"));
   state.unsubLeads = onSnapshot(leadsQ, (snap) => {
+    if (!state.isAdmin) return;
     state.leads = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const newCount = state.leads.filter((l) => l.status === "new").length;
     ["new-leads-badge", "tab-leads-count"].forEach((id) => {
@@ -1438,6 +1516,7 @@ function updateAdminUiState() {
   const bar = $("admin-bar");
   if (bar) bar.hidden = !state.isAdmin;
   document.body.classList.toggle("admin-logged-in", state.isAdmin);
+  if (!state.isAdmin && $("admin-user-label")) $("admin-user-label").textContent = ''; 
   if (!state.isAdmin && state.liveEditMode) setLiveEditMode(false);
   if (state.isAdmin && state.user && $("admin-user-label")) {
     $("admin-user-label").textContent = `מנהל מחובר: ${state.user.displayName || state.user.email}`;
@@ -1528,36 +1607,14 @@ async function discardLiveEditAndExit() {
     JSON.stringify(state.config) !== JSON.stringify(snap.config) ||
     JSON.stringify(state.cloudProjects) !== JSON.stringify(snap.cloudProjects || [])
   );
-  if (hasDiff && !confirm("לבטל את כל השינויים שעשית מאז שנכנסת למצב עריכה ולצאת ללא שמירה?")) return;
+  if (hasDiff && !confirm("לצאת מעריכה ולבטל את התצוגה המקדימה? שינויים שכבר פורסמו יישארו באתר.")) return;
 
   closeLiveEditDrawer(true);
   closeCmsContextMenu();
-  if (snap && hasDiff) {
-    state.config = mergeSiteConfig(structuredClone(snap.config));
-    state.projects = structuredClone(snap.projects);
-    if (db && state.isAdmin && state.liveSessionDirty) {
-      try {
-        const batch = writeBatch(db);
-        batch.set(doc(db, "siteConfig", "main"), state.config);
-        const snapIds = new Set((snap.cloudProjects || []).map((p) => String(p.id)));
-        (state.cloudProjects || []).forEach((p) => {
-          if (!snapIds.has(String(p.id))) {
-            batch.delete(doc(db, "projects", String(p.id)));
-          }
-        });
-        (snap.cloudProjects || []).forEach((p) => {
-          const { id, isAutoDetected, _dirty, ...rest } = p;
-          batch.set(doc(db, "projects", String(id)), rest);
-        });
-        await batch.commit();
-      } catch (err) {
-        console.warn("Discard cloud revert warning:", err);
-      }
-    }
-    renderAllPublicSections();
-  }
+  // Live edits already acknowledged by Firebase stay published. Only the open drawer is a preview.
+  renderAllPublicSections();
   setLiveEditMode(false);
-  showToast("↩️ יצאת ללא שמירה — האתר חזר בדיוק למצב שלפני העריכה");
+  showToast("יצאת מעריכה. שינויים שכבר פורסמו נשארו באתר.");
 }
 
 function openDirectTextOverrideDrawer(el, title = "עריכת טקסט ישירה") {
@@ -1833,7 +1890,7 @@ function resolveLiveObjectMenu(rawEl) {
         sub: proj.category || "תיק עבודות",
         actions: [
           { icon: "✏️", label: "ערוך עבודה, תמונה ותיאור AI", primary: true, run: () => openProjectLiveEdit(projCard, proj) },
-          { icon: "➕", label: "הוסף עבודה חדשה לגלריה", run: () => $("admin-add-project-btn")?.click() },
+          { icon: "➕", label: "הוסף עבודה חדשה לגלריה", run: () => { openAdminStudio(); switchAdminTab("panel-projects"); $("admin-add-project-btn")?.click(); } },
           { icon: "⚙️", label: "נהל את כל תמונות העבודה בסטודיו", run: () => { openAdminStudio(); switchAdminTab("panel-projects"); } },
           { sep: true },
           {
@@ -2618,7 +2675,7 @@ function openLiveEditDrawer(spec) {
       group.innerHTML = `
         <label>${escapeHtml(f.label)}</label>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-          <img class="editor-thumb" style="width:84px;height:64px;${curSrc ? "" : "opacity:0.45;"}" src="${escapeHtml(curSrc || "./icon.svg")}" alt="" onerror="this.src='./icon.svg'">
+          <img class="editor-thumb" style="width:84px;height:64px;${curSrc ? "" : "opacity:0.45;"}" src="${escapeHtml(curSrc || "./icon.svg")}" alt="" onerror="this.onerror=null;this.src='./icon.svg'">
           <label class="btn btn-outline btn-xs">
             📸 בחר תמונה מהמכשיר
             <input type="file" accept="image/*" hidden>
@@ -2759,7 +2816,9 @@ async function handleGoogleAdminLogin() {
   if (!isFirebaseConfigured() || !auth) {
     if (warn) {
       warn.style.display = "block";
-      warn.textContent = "יש להשלים קודם את פרטי ה-Firebase בקובץ firebase-config.js.";
+      warn.textContent = firebaseStatus === "loading" ? "החיבור לענן נטען, נסו שוב בעוד רגע."
+        : firebaseStatus === "unavailable" ? "שירות ההתחברות לא זמין כרגע. בדקו את החיבור ונסו לרענן."
+        : "יש להשלים קודם את פרטי ה-Firebase בקובץ firebase-config.js.";
     }
     return;
   }
@@ -2767,8 +2826,8 @@ async function handleGoogleAdminLogin() {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
  try {
-    await signInWithPopup(auth, provider);
-    showToast("✅ התחברת בהצלחה כמנהל", "success");
+    const result = await signInWithPopup(auth, provider);
+    if (result.user?.emailVerified && isAdminEmail(result.user.email)) showToast("✅ התחברת בהצלחה כמנהל", "success");
   } catch (err) {
     if (err.code === "auth/popup-closed-by-user") return;
     if (
@@ -2804,6 +2863,10 @@ function switchAdminTab(tabId) {
     p.classList.toggle("active", p.id === tabId);
   });
   if (tabId === "panel-json") renderAdminJsonEditor();
+  if (tabId === "panel-layout") {
+    renderAdminLayoutEditor();
+    $("layout-editor-heading")?.focus();
+  }
 }
 
 function markStudioDirty(dirty = true) {
@@ -2816,10 +2879,12 @@ function markStudioDirty(dirty = true) {
 
 function openAdminStudio() {
   if (!state.isAdmin) { openModal("admin-login-modal"); return; }
+  if (state.liveEditMode) setLiveEditMode(false);
   state.draftConfig = mergeSiteConfig(structuredClone(state.config));
   state.draftConfig.process = state.draftConfig.process || structuredClone(DEFAULT_SITE_CONFIG.process);
   state.draftConfig.whyUs = state.draftConfig.whyUs || structuredClone(DEFAULT_SITE_CONFIG.whyUs);
-  state.draftProjects = structuredClone([...state.projects].sort((a, b) => (a.order ?? 999) - (b.order ?? 999)));
+  state.studioBaseConfig = canonicalContent(mergeSiteConfig(state.config));
+  captureStudioProjects();
   markStudioDirty(false);
   populateBusinessForm();
   populateAiSettingsUi();
@@ -2831,7 +2896,34 @@ function openAdminStudio() {
   renderAdminFirebaseEditor();
   renderAdminJsonEditor();
   renderAdminLeads();
+  if ($("panel-layout")?.classList.contains("active")) renderAdminLayoutEditor();
   openModal("admin-studio-modal");
+}
+function canonicalContent(value) {
+  return JSON.stringify(value, (_key, item) => {
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      return Object.fromEntries(Object.keys(item).sort().map(key => [key,item[key]]));
+    }
+    return item;
+  });
+}
+function captureStudioProjects() {
+  const cloud = state.cloudProjects;
+  state.studioBaseProjects = new Map(cloud.map(p => {
+    const {id, ...data} = p;
+    return [String(id),canonicalContent(data)];
+  }));
+  state.draftProjects = structuredClone([...state.projects,...cloud.filter(p => p.hidden)]
+    .sort((a,b) => (a.order ?? 999) - (b.order ?? 999)));
+}
+function stageProject(project) { project._dirty = true; markStudioDirty(true); }
+function newDraftProject(fields = {}) {
+  const list = state.draftProjects;
+  const id = `proj-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+  const order = Math.max(0,...list.map(p => Number(p.order) || 0)) + 1;
+  const project = {id,title:'עבודה חדשה',category:'שיפוצים',location:'',description:'',image:'./icon.svg',images:[],order,hidden:false,...fields};
+  list.push(project);
+  stageProject(project);
 }
 function bindDraftInput(id, getter, setter) {
   const el = $(id);
@@ -2926,8 +3018,12 @@ function renderAdminSectionsEditor() {
 
 async function persistSingleProject(proj, fallbackOrder = 1) {
   if (!db || !state.isAdmin) return;
+  await setDoc(doc(db, "projects", String(proj.id)), projectPayload(proj, fallbackOrder), { merge: true });
+}
+
+function projectPayload(proj, fallbackOrder) {
   const imgs = getProjectImages(proj).filter((x) => x !== "./icon.svg");
-  const payload = {
+  return {
     title: (proj.title || "עבודה").trim(),
     category: (proj.category || "שיפוצים").trim(),
     location: (proj.location || "").trim(),
@@ -2935,9 +3031,8 @@ async function persistSingleProject(proj, fallbackOrder = 1) {
     image: imgs[0] || "./icon.svg",
     images: imgs,
     order: Number(proj.order ?? fallbackOrder),
-    hidden: false
+    hidden: proj.hidden === true
   };
-  await setDoc(doc(db, "projects", String(proj.id)), payload, { merge: true });
 }
 
 function renderAdminProjectsEditor() {
@@ -2957,13 +3052,12 @@ function renderAdminProjectsEditor() {
           <button type="button" class="btn btn-ai btn-xs" data-ai-proj>✨ תאר עם AI</button>
           <button type="button" class="btn btn-outline btn-xs" data-move="-1">↑</button>
           <button type="button" class="btn btn-outline btn-xs" data-move="1">↓</button>
-          <button type="button" class="btn btn-primary btn-xs" data-save-proj>💾 שמור עבודה</button>
-          <button type="button" class="btn btn-danger-soft btn-xs" data-del-proj>🗑️ מחק</button>
+          <button type="button" class="btn btn-outline btn-xs" data-toggle-proj>${proj.hidden ? "הצג באתר" : "הסתר מהאתר"}</button>
         </div>
       </div>
       <div class="editor-img-row">
         <div>
-          <img class="editor-thumb" src="${escapeHtml(imgs[0] || "./icon.svg")}" alt="" onerror="this.src='./icon.svg'">
+          <img class="editor-thumb" src="${escapeHtml(imgs[0] || "./icon.svg")}" alt="" onerror="this.onerror=null;this.src='./icon.svg'">
           <div class="admin-thumbs-strip" data-thumbs></div>
         </div>
         <div style="flex:1;min-width:220px;">
@@ -2982,65 +3076,71 @@ function renderAdminProjectsEditor() {
             </div>
           </div>
           <div class="form-group" style="margin-bottom:0;"><label>תיאור העבודה</label><textarea rows="2" data-f="description"></textarea></div>
+          <div class="form-group cms-layout-field" style="margin-top:8px;">
+            <label>הוסף תמונה מכתובת HTTPS<input data-photo-url dir="ltr" maxlength="500" placeholder="https://…"></label>
+            <button type="button" class="btn btn-outline btn-xs" data-link-img>הוסף תמונה מהכתובת</button>
+          </div>
         </div>
       </div>
     `;
 
     const thumbsHost = card.querySelector("[data-thumbs]");
+    const stagePhotos = (updated, focus) => {
+      proj.image = updated[0] || "";
+      proj.images = updated;
+      stageProject(proj);
+      renderAdminProjectsEditor();
+      if (focus) host.children[idx]?.querySelector(focus)?.focus();
+    };
     imgs.forEach((src, imgIdx) => {
       const wrap = document.createElement("div");
-      wrap.className = `admin-mini-thumb ${imgIdx === 0 ? "is-main" : ""}`;
-      wrap.innerHTML = `<img src="${escapeHtml(src)}" title="לחץ להגדרה כתמונה ראשית" onerror="this.src='./icon.svg'"><button type="button" title="הסר תמונה">✕</button>`;
-      wrap.querySelector("img").onclick = async () => {
-        const reordered = [src, ...imgs.filter((_, i) => i !== imgIdx)];
-        proj.image = reordered[0];
-        proj.images = reordered;
-        await persistSingleProject(proj, idx + 1);
-        showToast("⭐ הוגדרה כתמונה ראשית של העבודה", "success");
+      wrap.className = "studio-photo-item";
+      wrap.innerHTML = `<img src="${escapeHtml(src)}" alt="תמונה ${imgIdx+1}" loading="lazy">
+        <div class="cms-layout-actions">
+          <button type="button" class="btn btn-outline btn-xs" data-photo-prev ${imgIdx === 0 ? "disabled" : ""} aria-label="הקדם תמונה ${imgIdx+1}">↑</button>
+          <button type="button" class="btn btn-outline btn-xs" data-photo-next ${imgIdx === imgs.length-1 ? "disabled" : ""} aria-label="הזז תמונה ${imgIdx+1} אחורה">↓</button>
+          <button type="button" class="btn btn-outline btn-xs" data-photo-del aria-label="הסר תמונה ${imgIdx+1}">✕</button>
+        </div>`;
+      const move = (dir) => {
+        if (!state.isAdmin) return;
+        const next = [...imgs];
+        [next[imgIdx],next[imgIdx+dir]] = [next[imgIdx+dir],next[imgIdx]];
+        stagePhotos(next, '[data-link-img]');
       };
-      wrap.querySelector("button").onclick = async () => {
-        const remaining = imgs.filter((_, i) => i !== imgIdx);
-        proj.image = remaining[0] || "";
-        proj.images = remaining;
-        await persistSingleProject(proj, idx + 1);
-        showToast("🗑️ התמונה הוסרה", "success");
-      };
+      wrap.querySelector('[data-photo-prev]').onclick = () => move(-1);
+      wrap.querySelector('[data-photo-next]').onclick = () => move(1);
+      wrap.querySelector('[data-photo-del]').onclick = () => { if (state.isAdmin) stagePhotos(imgs.filter((_, i) => i !== imgIdx), '[data-link-img]'); };
+      wrap.querySelector('img').onerror = (e) => { e.currentTarget.onerror = null; e.currentTarget.src = './icon.svg'; };
       thumbsHost.appendChild(wrap);
     });
 
     card.querySelectorAll("[data-f]").forEach((inp) => {
       inp.value = proj[inp.dataset.f] || "";
-      inp.oninput = () => { proj[inp.dataset.f] = inp.value; proj._dirty = true; };
+      inp.oninput = () => { if (state.isAdmin) { proj[inp.dataset.f] = inp.value; stageProject(proj); } };
     });
-
+    const photoInput = card.querySelector('[data-photo-url]');
+    card.querySelector('[data-link-img]').onclick = () => {
+      if (!state.isAdmin) return;
+      const address = httpsUrl(photoInput.value.trim());
+      if (!address) { showToast('יש להזין כתובת HTTPS תקינה.', 'error'); photoInput.focus(); return; }
+      if (!imgs.includes(address)) stagePhotos([...imgs,address], '[data-photo-url]');
+    };
     card.querySelector("[data-upload-proj]").onchange = async (e) => {
-      const files = Array.from(e.target.files || []);
-      if (!files.length) return;
-      setCloudStatus("syncing", "מכווץ ומעלה תמונות...");
+      const files = [...(e.target.files || [])];
+      if (!state.isAdmin || !files.length) return;
+      const studioDraft = state.draftProjects;
       try {
-        const existing = getProjectImages(proj).filter((x) => x.startsWith("data:image/") || x.startsWith("http") || /^\.\/(?:images\/)?\d+\./i.test(x));
-        const nextImgs = [...existing];
+        const next = [...imgs];
         for (const file of files) {
-          const perImgCap = (nextImgs.length + files.length) > 1 ? 190000 : 520000;
-          const compressed = await compressImageForFirestore(file, 1050, perImgCap);
-          const totalLen = nextImgs.reduce((sum, s) => sum + s.length, 0) + compressed.length;
-          if (totalLen > 840000) {
-            showToast("⚠️ העבודה הגיעה למגבלת המשקל — הוסף תמונות נוספות כעבודה חדשה!", "error");
-            break;
-          }
-          nextImgs.push(compressed);
+          const image = await compressImageForFirestore(file, 1050, (imgs.length + files.length) > 1 ? 180000 : 390000);
+          if ([...next,image].reduce((sum,src) => sum + src.length, 0) > 430000) break;
+          next.push(image);
         }
-        proj.image = nextImgs[0] || "";
-        proj.images = nextImgs;
-        await persistSingleProject(proj, idx + 1);
-        setCloudStatus("online", "מסונכרן לענן ✓");
-        showToast(`✅ ${files.length} תמונות הועלו ופורסמו באתר!`, "success");
-      } catch (err) {
-        setCloudStatus("error", "שגיאה בהעלאה");
-        showToast(`❌ שגיאה בהעלאת התמונה: ${err.message}`, "error");
-      } finally {
-        e.target.value = "";
-      }
+        if (!card.isConnected || !state.isAdmin || studioDraft !== state.draftProjects) return;
+        if (next.length > imgs.length) stagePhotos(next, '[data-link-img]');
+        if (next.length < imgs.length + files.length) showToast('לא כל התמונות נכנסו לטיוטה. העבודה הגיעה למגבלת המשקל.', 'error');
+      } catch { showToast('טעינת התמונות נכשלה. ניתן לנסות קובץ אחר.', 'error'); }
+      finally { e.target.value = ''; }
     };
 
     card.querySelector("[data-ai-proj]").onclick = async (e) => {
@@ -3055,9 +3155,10 @@ function renderAdminProjectsEditor() {
         if (parsed.title) proj.title = parsed.title;
         if (parsed.category) proj.category = parsed.category;
         if (parsed.description) proj.description = parsed.description;
-        proj._dirty = true;
+        if (!card.isConnected || !state.isAdmin || state.draftProjects !== list) return;
+        stageProject(proj);
         card.querySelectorAll("[data-f]").forEach((inp) => { inp.value = proj[inp.dataset.f] || ""; });
-        showToast(`✨ נוצר תיאור באמצעות ${engine}! לחץ 'שמור עבודה' לפרסום.`, "success");
+        showToast(`✨ נוצר תיאור באמצעות ${engine}! לחץ 'שמור ופרסם שינויים לענן' לפרסום.`, "success");
       } catch (err) {
         showToast(`❌ ${err.message}`, "error");
       } finally {
@@ -3066,53 +3167,52 @@ function renderAdminProjectsEditor() {
       }
     };
 
-    card.querySelector("[data-save-proj]").onclick = async () => {
-      setCloudStatus("syncing", "שומר עבודה לענן...");
-      try {
-        await persistSingleProject(proj, idx + 1);
-        setCloudStatus("online", "מסונכרן לענן ✓");
-        showToast("✅ העבודה נשמרה ופורסמה באתר!", "success");
-      } catch (err) {
-        setCloudStatus("error", "שגיאת שמירה");
-        showToast(`❌ השמירה נכשלה: ${err.message}`, "error");
-      }
+    card.querySelector('[data-toggle-proj]').onclick = () => {
+      if (!state.isAdmin) return;
+      proj.hidden = !proj.hidden;
+      stageProject(proj);
+      renderAdminProjectsEditor();
+      host.children[idx]?.querySelector('[data-toggle-proj]')?.focus();
     };
-
-    card.querySelector("[data-del-proj]").onclick = async () => {
-      if (!confirm(`למחוק את העבודה "${proj.title}" מהאתר?`)) return;
-      try {
-        if (String(proj.id).startsWith("auto-img-")) {
-          await setDoc(doc(db, "projects", String(proj.id)), {
-            title: "[הוסתר]", category: "", location: "", description: "",
-            image: "", images: [], order: 9999, hidden: true
-          });
-        } else {
-          await deleteDoc(doc(db, "projects", String(proj.id)));
-        }
-        showToast("🗑️ העבודה הוסרה מהאתר", "success");
-      } catch (err) {
-        showToast(`❌ המחיקה נכשלה: ${err.message}`, "error");
-      }
-    };
-
-    card.querySelectorAll("[data-move]").forEach((btn) => {
-      btn.onclick = async () => {
-        const targetIdx = idx + Number(btn.dataset.move);
-        if (targetIdx < 0 || targetIdx >= list.length) return;
-        const a = list[idx];
-        const b = list[targetIdx];
-        a.order = targetIdx + 1;
-        b.order = idx + 1;
-        await Promise.all([
-          persistSingleProject(a, targetIdx + 1),
-          persistSingleProject(b, idx + 1)
-        ]);
-        showToast("✅ סדר העבודות עודכן", "success");
+    card.querySelectorAll('[data-move]').forEach(btn => {
+      const target = idx + Number(btn.dataset.move);
+      btn.disabled = target < 0 || target >= list.length;
+      btn.setAttribute('aria-label', target < idx ? 'הקדם עבודה' : 'הזז עבודה אחורה');
+      btn.onclick = () => {
+        if (!state.isAdmin || btn.disabled) return;
+        [list[target],list[idx]] = [list[idx],list[target]];
+        list.forEach((p,i) => { if (p.order !== i+1) { p.order = i+1; stageProject(p); } });
+        renderAdminProjectsEditor();
+        host.children[target]?.querySelector('[data-move]:not([disabled])')?.focus();
       };
     });
 
     host.appendChild(card);
   });
+}
+
+function wireContentOrder(card,list,idx,rerender) {
+  const head = card.querySelector('.editor-card-head');
+  if (!head) return;
+  const actions = document.createElement('div');
+  actions.className = 'cms-layout-actions';
+  for (const [delta,label] of [[-1,'העבר מעלה'],[1,'העבר מטה']]) {
+    const next = idx + delta;
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'btn btn-outline btn-xs';
+    button.textContent = label; button.disabled = next < 0 || next >= list.length;
+    button.onclick = () => {
+      if (!state.isAdmin || button.disabled) return;
+      [list[next],list[idx]] = [list[idx],list[next]];
+      const parent = card.parentElement;
+      markStudioDirty(true);
+      rerender();
+      parent.children[next]?.querySelector('button:not([disabled])')?.focus();
+    };
+    actions.append(button);
+  }
+  head.append(actions);
+  card.querySelector('[data-del]')?.addEventListener('click', () => markStudioDirty(true), {capture:true});
 }
 
 function renderAdminServicesAndStats() {
@@ -3186,6 +3286,7 @@ function renderAdminServicesAndStats() {
         state.draftConfig.services.splice(idx, 1);
         markStudioDirty(true); renderAdminServicesAndStats();
       };
+      wireContentOrder(card,state.draftConfig.services,idx,renderAdminServicesAndStats);
       sHost.appendChild(card);
     });
   }
@@ -3211,6 +3312,7 @@ function renderAdminServicesAndStats() {
         state.draftConfig.stats.splice(idx, 1);
         renderAdminServicesAndStats();
       };
+      wireContentOrder(card,state.draftConfig.stats,idx,renderAdminServicesAndStats);
       stHost.appendChild(card);
     });
   }
@@ -3237,6 +3339,7 @@ function renderAdminServicesAndStats() {
         state.draftConfig.process.splice(idx, 1);
         renderAdminServicesAndStats();
       };
+      wireContentOrder(card,state.draftConfig.process,idx,renderAdminServicesAndStats);
       pHost.appendChild(card);
     });
   }
@@ -3260,6 +3363,7 @@ function renderAdminServicesAndStats() {
         state.draftConfig.whyUs.splice(idx, 1);
         renderAdminServicesAndStats();
       };
+      wireContentOrder(card,state.draftConfig.whyUs,idx,renderAdminServicesAndStats);
       wHost.appendChild(card);
     });
   }
@@ -3311,6 +3415,7 @@ function renderAdminTrustEditor() {
         state.draftConfig.testimonials.splice(idx, 1);
         renderAdminTrustEditor();
       };
+      wireContentOrder(card,state.draftConfig.testimonials,idx,renderAdminTrustEditor);
       tHost.appendChild(card);
     });
   }
@@ -3356,6 +3461,7 @@ function renderAdminTrustEditor() {
         state.draftConfig.faqs.splice(idx, 1);
         renderAdminTrustEditor();
       };
+      wireContentOrder(card,state.draftConfig.faqs,idx,renderAdminTrustEditor);
       fHost.appendChild(card);
     });
   }
@@ -3411,10 +3517,286 @@ function renderAdminLeads() {
   });
 }
 
+// Structured public layout. Only known elements and display options are supported.
+const SITE_SECTIONS = Object.freeze({
+  top: 'אזור פתיחה', 'site-stats': 'נתונים', services: 'שירותים', projects: 'גלריית עבודות',
+  process: 'שלבי עבודה', 'site-why': 'יתרונות', testimonials: 'המלצות', faq: 'שאלות נפוצות', contact: 'יצירת קשר'
+});
+const NAV_SECTIONS = ['services', 'projects', 'process', 'testimonials', 'faq', 'contact'];
+const SURFACES = ['original', 'plain', 'soft', 'navy'];
+const LABELS = {
+  skipLink: 'קישור דילוג לתוכן', hdrPhoneLabel: 'כיתוב טלפון בכותרת', hdrWaText: 'וואטסאפ בכותרת',
+  installPwaText: 'התקנת האפליקציה', heroShareText: 'שיתוף באזור הפתיחה', mobileCallText: 'חיוג בסרגל נייד',
+  mobileWaText: 'וואטסאפ בסרגל נייד', contactWaAction: 'פעולת וואטסאפ בכרטיס קשר', footerShareText: 'שיתוף בתחתית',
+  'auto:0': 'כותרת שורת טלפון', 'auto:1': 'כותרת שורת וואטסאפ',
+  'auto:2': 'כותרת שורת דוא״ל', 'auto:3': 'כותרת שורת אזור שירות',
+  'auto:4': 'כותרת שורת שעות פעילות'
+};
+const humanLabel = (el) => LABELS[el.dataset.cmsText] || el.dataset.cmsDefaultText || el.id;
+
+function safeOrder(value, keys) {
+  const known = Array.isArray(value) ? value.filter(k => keys.includes(k)) : [];
+  return [...new Set([...known, ...keys])];
+}
+function objectMap(input) { return input && typeof input === 'object' && !Array.isArray(input) ? input : {}; }
+function shortText(input, length = 160) { return typeof input === 'string' ? input.trim().slice(0, length) : ''; }
+function structuredImage(input) {
+  const src = shortText(input, 360000);
+  if (/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(src)) return src;
+  return httpsUrl(src) || (/^\.\/(?:[\w-]+\/)*[\w.-]+\.(?:jpe?g|png|webp|avif|gif|svg)$/i.test(src) ? src : '');
+}
+function structuredLink(raw) {
+  const value = shortText(raw, 500);
+  return (value.startsWith('#') && Object.hasOwn(SITE_SECTIONS, value.slice(1))) ? value : httpsUrl(value);
+}
+function readLayout(cms) {
+  const layout = objectMap(cms.layout);
+  return {
+    order: safeOrder(layout.order, Object.keys(SITE_SECTIONS)),
+    navOrder: safeOrder(layout.navOrder, NAV_SECTIONS),
+    surfaces: objectMap(layout.surfaces),
+    density: ['compact', 'roomy'].includes(layout.density) ? layout.density : 'original',
+    gallery: ['2', '4'].includes(layout.gallery) ? layout.gallery : 'original',
+    heroMediaFirst: layout.heroMediaFirst === true,
+    footerCentered: layout.footerCentered === true,
+    mobileBar: layout.mobileBar !== false,
+    serviceOther: shortText(layout.serviceOther) || 'אחר / שיפוץ כללי',
+    secondaryTarget: structuredLink(layout.secondaryTarget) || '#projects',
+    extraLinks: Array.isArray(layout.extraLinks) ? layout.extraLinks.slice(0, 6) : [],
+    panels: Array.isArray(layout.panels) ? layout.panels.slice(0, 6) : []
+  };
+}
+function placeInOrder(parent, order, target) {
+  if (!parent) return;
+  let cursor = target;
+  for (const el of [...order].reverse()) {
+    if (!el || el.parentNode !== parent) continue;
+    if (el.nextSibling !== cursor && el.nextElementSibling !== cursor) parent.insertBefore(el, cursor);
+    cursor = el;
+  }
+}
+function renderStructuredLayout(cms) {
+  const layout = readLayout(cms);
+  const main = $('main-content');
+  main.dataset.density = layout.density;
+  main.dataset.gallery = layout.gallery;
+  const heroGrid = main.querySelector(".hero-grid");
+  const heroMedia = heroGrid.querySelector(".hero-media");
+  const heroCopy = heroGrid.querySelector(".hero-copy");
+  placeInOrder(heroGrid, layout.heroMediaFirst ? [heroMedia,heroCopy] : [heroCopy,heroMedia], null);
+  $('site-footer').dataset.centered = String(layout.footerCentered);
+  const mobile = document.querySelector('.mobile-sticky-bar');
+  if (mobile) mobile.hidden = !layout.mobileBar;
+  document.body.classList.toggle("cms-compact-mobile-footer", !layout.mobileBar);
+  const secondary = $('hero-secondary-cta');
+  if (secondary) {
+    secondary.href = layout.secondaryTarget;
+    if (layout.secondaryTarget.startsWith('#')) secondary.hidden = Boolean($(layout.secondaryTarget.slice(1))?.hidden);
+    else secondary.hidden = false;
+  }
+  main.querySelectorAll(':scope > [data-structured-panel]').forEach(el => el.remove());
+  placeInOrder(main, layout.order.map($), $('site-extra-panels'));
+  for (const key of Object.keys(SITE_SECTIONS)) {
+    const choice = layout.surfaces[key];
+    $(key).dataset.surface = ["top", "site-stats", "process"].includes(key) && choice === "navy" ? "original" : SURFACES.includes(choice) ? choice : 'original';
+  }
+  for (const [sel, area] of [['#main-nav', 'header'], ['.footer-links', 'footer']]) {
+    const nav = document.querySelector(sel);
+    const marker = area === 'footer' ? $('footer-share-btn') : null;
+    nav.querySelectorAll('[data-structured-link]').forEach(el => el.remove());
+    placeInOrder(nav, layout.navOrder.map(key => nav.querySelector(`a[href="#${key}"]`)), marker);
+    for (const item of layout.extraLinks) {
+      const label = shortText(item?.label), url = structuredLink(item?.url);
+      if (!label || !url || item.visible === false || ![area, 'both'].includes(item.area)) continue;
+      if (url.startsWith('#') && $(url.slice(1))?.hidden) continue;
+      const link = document.createElement('a');
+      link.textContent = label;
+      link.href = url;
+      link.dataset.structuredLink = '';
+      nav.insertBefore(link, marker);
+    }
+  }
+  const panelHost = $('site-extra-panels');
+  panelHost.replaceChildren();
+  for (const item of layout.panels) {
+    const title = shortText(item?.title);
+    if (!title || item.visible === false) continue;
+    const section = document.createElement('section');
+    section.className = 'section cms-extra-panel';
+    section.dataset.surface = SURFACES.includes(item.surface) ? item.surface : 'soft';
+    const wrap = document.createElement('div');
+    wrap.className = 'container cms-extra-panel-inner';
+    const text = document.createElement('div');
+    const h2 = document.createElement('h2');
+    h2.textContent = title;
+    text.append(h2);
+    if (shortText(item.copy, 1600)) {
+      const p = document.createElement('p');
+      p.textContent = shortText(item.copy, 1600);
+      text.append(p);
+    }
+    const target = structuredLink(item.url);
+    if (target && shortText(item.button) && !(target.startsWith('#') && $(target.slice(1))?.hidden)) {
+      const a = document.createElement('a');
+      a.className = 'btn btn-primary'; a.href = target; a.textContent = shortText(item.button);
+      text.append(a);
+    }
+    wrap.append(text);
+    const image = structuredImage(item.image);
+    if (image) {
+      const img = document.createElement('img');
+      img.alt = shortText(item.alt); img.src = image; img.loading = 'lazy';
+      wrap.classList.add('has-image'); wrap.append(img);
+    }
+    section.append(wrap);
+    const placement = Object.hasOwn(SITE_SECTIONS, item.before || '') ? $(item.before) : null;
+    if (placement?.parentNode === main) { section.dataset.structuredPanel = ''; main.insertBefore(section, placement); }
+    else panelHost.append(section);
+  }
+}
+
+function renderAdminLayoutEditor() {
+  const host = $('admin-layout-editor');
+  if (!host || !state.isAdmin || !state.draftConfig) return;
+  const cms = state.draftConfig.cms;
+  const model = { ...objectMap(cms.layout), ...readLayout(cms) };
+  // Avoid marking existing content as changed merely because a tab was opened.
+  const commitLayout = () => { cms.layout = model; markStudioDirty(true); };
+  const esc = escapeHtml;
+  const input = (name, label, val, { max = 160, dir = 'auto', placeholder = '' } = {}) =>
+    `<label class="form-group cms-layout-field"><span>${esc(label)}</span><input data-value="${name}" maxlength="${max}" dir="${dir}" value="${esc(val || '')}" placeholder="${esc(placeholder)}"></label>`;
+  const select = (name, label, val, options) =>
+    `<label class="form-group cms-layout-field"><span>${esc(label)}</span><select aria-label="${esc(label)}" data-value="${name}">${options.map(([value, text]) => `<option value="${value}" ${value === val ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
+  const check = (name, label, checked) => `<label class="studio-check-label"><input type="checkbox" data-value="${name}" ${checked ? 'checked' : ''}> ${esc(label)}</label>`;
+  const btn = (action, text, disabled = false) => `<button type="button" class="btn btn-outline btn-xs" data-action="${action}" ${disabled ? 'disabled' : ''}>${text}</button>`;
+  const arrows = (idx, total) => `<div class="cms-layout-actions">${btn('up','↑ למעלה',idx === 0)}${btn('down','↓ למטה',idx === total - 1)}</div>`;
+  const surfaceList = [['original','ברירת מחדל'],['plain','רקע חלק'],['soft','רקע משני'],['navy','כחול כהה']];
+  host.innerHTML = `
+    <h3 id="layout-editor-heading" tabindex="-1">פריסה, קישורים וטקסטי ממשק</h3>
+    <p class="cms-layout-help">השינויים כאן הם טיוטה. לפרסום באתר, לחצו על "שמור ופרסם שינויים לענן". אל תכניסו פרטים פרטיים לתוכן שיוצג לגולשים.</p>
+    <div class="editor-card cms-layout-card" data-group="settings">
+      <h4>סגנון האתר</h4>
+      <div class="form-row">
+        ${select('density','ריווח בין חלקי תוכן',model.density,[['original','ברירת מחדל'],['compact','צפוף'],['roomy','מרווח']])}
+        ${select('gallery','עמודות גלריה במסך רחב',model.gallery,[['original','3 עמודות'],['2','2 עמודות'],['4','4 עמודות']])}
+      </div>
+      <div class="studio-check-grid">
+        ${check('heroMediaFirst','תמונה לפני הטקסט באזור הפתיחה',model.heroMediaFirst)}
+        ${check('footerCentered','מרכז את תוכן התחתית',model.footerCentered)}
+        ${check('mobileBar','הצג סרגל פעולות בתחתית בנייד',model.mobileBar)}
+      </div>
+      ${input('secondaryTarget','יעד כפתור המשנה בפתיחה',model.secondaryTarget,{max:500,dir:'ltr',placeholder:'#projects או https://…'})}
+    </div>
+    <details class="editor-card cms-layout-card">
+      <summary>סדר החלקים והצבע שלהם</summary>
+      <p class="cms-layout-help">הסתרה והצגה של חלקים שכבר קיימים נעשית בכרטיס "עיצוב, תפריט והודעה".</p>
+      ${model.order.map((key, i) => `<div class="cms-layout-row" data-group="order" data-index="${i}">${select('surface',SITE_SECTIONS[key],model.surfaces[key] || 'original',['top','site-stats','process'].includes(key) ? surfaceList.slice(0,1) : surfaceList)}${arrows(i,model.order.length)}</div>`).join('')}
+    </details>
+    <details class="editor-card cms-layout-card">
+      <summary>סדר תפריט וקישורים נוספים</summary>
+      <p class="cms-layout-help">אפשר להוסיף קישור HTTPS או עוגן קיים כמו #contact. קישורים בלי שם ויעד תקין לא יופיעו.</p>
+      ${model.navOrder.map((key,i) => `<div class="cms-layout-row" data-group="navOrder" data-index="${i}"><strong>${esc(cms.navLinks[key]?.label || SITE_SECTIONS[key])}</strong>${arrows(i,model.navOrder.length)}</div>`).join('')}
+      ${model.extraLinks.map((item,i) => `<div class="cms-layout-item" data-group="extraLinks" data-index="${i}">
+        <h5>קישור ${i + 1}</h5><div class="form-row">${input('label','כיתוב הקישור',item?.label)}${input('url','יעד הקישור',item?.url,{max:500,dir:'ltr'})}</div>
+        ${select('area','מיקום',item?.area || 'footer',[['header','תפריט ראשי'],['footer','תחתית'],['both','שניהם']])}
+        ${check('visible','הצג קישור',item?.visible !== false)}${arrows(i,model.extraLinks.length)}${btn('remove','הסר קישור')}
+      </div>`).join('')}
+      <div data-group="extraLinks">${btn('add','הוסף קישור',model.extraLinks.length >= 6)}</div>
+    </details>
+    <details class="editor-card cms-layout-card">
+      <summary>חלקי תוכן נוספים</summary>
+      <p class="cms-layout-help">עד 6 חלקים, בסוף הדף או לפני אחד החלקים שכבר קיימים. אפשר להוסיף כותרת, מלל, תמונה וקישור, ללא קוד. חלק בלי כותרת לא יופיע.</p>
+      ${model.panels.map((item,i) => `<div class="cms-layout-item" data-group="panels" data-index="${i}">
+        <h5>חלק נוסף ${i + 1}</h5>
+        ${input('title','כותרת',item?.title)}
+        <label class="form-group cms-layout-field"><span>מלל</span><textarea data-value="copy" rows="3" maxlength="1600">${esc(item?.copy || '')}</textarea></label>
+        <div class="form-row">${input('button','כיתוב כפתור',item?.button)}${input('url','יעד הכפתור',item?.url,{max:500,dir:'ltr'})}</div>
+        <div class="form-row">${input('image','כתובת תמונה (אפשר גם להעלות קובץ למטה)',item?.image?.startsWith?.('data:') ? '' : item?.image,{max:500,dir:'ltr',placeholder:item?.image?.startsWith?.('data:') ? 'יש תמונה שהועלתה' : 'https://…'})}${input('alt','תיאור קצר לתמונה לקוראי מסך',item?.alt)}</div>
+        <div class="cms-layout-actions"><label class="cms-layout-field"><span>העלה תמונה</span><input class="cms-panel-upload" type="file" accept="image/png,image/jpeg,image/webp"></label>${btn('clearImage','הסר תמונה',!item?.image)}</div>
+        ${select('before','מיקום בדף',item?.before || '',[['','אחרי תוכן הדף'],...Object.entries(SITE_SECTIONS).map(([k,label])=>[k,`לפני ${label}`])])}
+        ${select('surface','צבע רקע',item?.surface || 'soft',surfaceList)}${check('visible','הצג חלק',item?.visible !== false)}
+        ${arrows(i,model.panels.length)}${btn('remove','הסר חלק')}
+      </div>`).join('')}
+      <div data-group="panels">${btn('add','הוסף חלק תוכן',model.panels.length >= 6)}</div>
+    </details>
+    <details class="editor-card cms-layout-card" data-group="strings">
+      <summary>כיתובים קבועים ומצייני מקום</summary>
+      <p class="cms-layout-help">שדה ריק מחזיר לכיתוב המקורי. כותרות תוכן ופעולות הטופס הראשיות נמצאות בכרטיס "פרטים, פתיחה ומלל כללי".</p>
+      <div class="form-row">
+        ${[...document.querySelectorAll('[data-cms-text],[data-cms-placeholder-key]')].map(el => {
+          const key = el.dataset.cmsText || el.dataset.cmsPlaceholderKey;
+          const placeholder = el.dataset.cmsDefaultText || el.dataset.cmsDefaultPlaceholder || '';
+          return input(esc(key), el.dataset.cmsText ? humanLabel(el) : `מציין מקום: ${placeholder}`, cms.textOverrides[key], {placeholder,max:240});
+        }).join('')}
+        ${input('layout:other','אפשרות "אחר" בטופס',model.serviceOther)}
+      </div>
+    </details>`;
+  // Keep open disclosure groups and return focus after rebuilding a list.
+  function rebuild(anchor, action) {
+    const opened = [...host.querySelectorAll('details')].map(d => d.open);
+    const group = anchor.dataset.group;
+    const index = Number(anchor.dataset.index);
+    renderAdminLayoutEditor();
+    [...host.querySelectorAll('details')].forEach((d,i) => { d.open = Boolean(opened[i]); });
+    const rows = [...host.querySelectorAll('[data-group]')].filter(el => el.dataset.group === group && el.hasAttribute('data-index'));
+    const next = action === 'add' ? rows.at(-1) : rows[Math.max(0,Math.min(rows.length-1,index + (action === 'up' ? -1 : action === 'down' ? 1 : 0)))];
+    (next?.querySelector('[data-value],button:not([disabled])') || host.querySelector(`[data-group="${group}"] [data-action="add"]`))?.focus();
+  }
+  const stage = (e) => {
+    const field = e.target;
+    const key = field.dataset.value;
+    const container = field.closest('[data-group]');
+    if (!key || !container || state.draftConfig?.cms !== cms || !state.isAdmin) return;
+    const group = container.dataset.group;
+    const idx = Number(container.dataset.index);
+    const value = field.type === 'checkbox' ? field.checked : field.value;
+    if (group === 'settings') model[key] = value;
+    if (group === 'order') model.surfaces[model.order[idx]] = value;
+    if (group === 'extraLinks' || group === 'panels') model[group][idx] = {...objectMap(model[group][idx]), [key]: value};
+    if (group === 'strings' && key === 'layout:other') model.serviceOther = value;
+    else if (group === 'strings') {
+      if (value.trim()) cms.textOverrides[key] = value;
+      else delete cms.textOverrides[key];
+    }
+    if (group !== 'strings' || key === 'layout:other') commitLayout();
+    else markStudioDirty(true);
+  };
+  host.querySelectorAll('[data-value]').forEach(el => { el.addEventListener('input',stage); el.addEventListener('change',stage); });
+  host.querySelectorAll('[data-action]').forEach(button => button.onclick = () => {
+    if (!state.isAdmin || state.draftConfig?.cms !== cms) return;
+    const action = button.dataset.action;
+    const row = button.closest('[data-group]');
+    const {group} = row.dataset;
+    const list = model[group];
+    const idx = Number(row.dataset.index);
+    if (action === 'add' && list.length < 6) list.push(group === 'panels' ? {title:'',surface:'soft',visible:true} : {label:'',url:'',area:'footer',visible:true});
+    if (action === 'remove') list.splice(idx,1);
+    if (action === 'clearImage') list[idx] = {...objectMap(list[idx]),image:''};
+    if (action === 'up' && idx > 0) [list[idx],list[idx-1]] = [list[idx-1],list[idx]];
+    if (action === 'down' && idx + 1 < list.length) [list[idx],list[idx+1]] = [list[idx+1],list[idx]];
+    commitLayout(); rebuild(row, action);
+  });
+  host.querySelectorAll('.cms-panel-upload').forEach(file => file.onchange = async () => {
+    if (!file.files[0] || !state.isAdmin) return;
+    const row = file.closest('[data-group]');
+    const idx = Number(row.dataset.index);
+    const item = model.panels[idx];
+    file.disabled = true;
+    try {
+      const image = await compressImageForFirestore(file.files[0], 1000, 140000);
+      if (!row.isConnected || !state.isAdmin || state.draftConfig?.cms !== cms || model.panels[idx] !== item) return;
+      model.panels[idx] = {...objectMap(item),image};
+      commitLayout(); rebuild(row, 'image');
+      showToast('התמונה נוספה לטיוטה. יש לפרסם כדי להציג באתר.', 'success');
+    } catch { showToast('לא ניתן לקרוא את התמונה.', 'error'); }
+    finally { file.disabled = false; file.value = ''; }
+  });
+}
+
 function renderAdminDesignEditor() {
   const host = $("admin-design-editor");
   if (!host || !state.draftConfig) return;
-  const cms = ensureCms(state.draftConfig);
+  const cms = state.draftConfig.cms;
   const th = cms.theme || {};
   const vis = cms.visibility || {};
   const navKeys = ["services", "projects", "process", "testimonials", "faq", "contact"];
@@ -3498,7 +3880,7 @@ function renderAdminDesignEditor() {
 
     <div class="editor-card">
       <div class="editor-card-head">
-        <h4 style="margin:0;">🎨 צבעים, גופן, עיגול פינות ו-CSS חי</h4>
+        <h4 style="margin:0;">🎨 צבעים, גופן ועיגול פינות</h4>
         <button type="button" id="ed-reset-theme-btn" class="btn btn-danger-soft btn-xs">↩️ אפס עיצוב</button>
       </div>
       <div class="studio-color-grid" style="margin-bottom:12px;">
@@ -3518,7 +3900,7 @@ function renderAdminDesignEditor() {
         </div>
       </div>
       <div class="form-group" style="margin-bottom:0;">
-        <label>CSS מותאם אישית (לשליטה מלאה בעיצוב)</label>
+        <label>CSS מהגרסה הקודמת. נשמר כטקסט בלבד ואינו מופעל באתר.</label>
         <textarea id="ed-custom-css" rows="5" class="studio-code-area" style="min-height:110px;" placeholder="/* למשל: .service-card { border-width: 2px; } */">${escapeHtml(th.customCss || "")}</textarea>
       </div>
     </div>
@@ -3621,16 +4003,38 @@ function renderAdminDesignEditor() {
 function renderAdminFirebaseEditor() {
   const host = $("admin-firebase-editor");
   if (!host || !state.draftConfig) return;
-  const cms = ensureCms(state.draftConfig);
+  const cms = state.draftConfig.cms;
   const cc = cms.customCode || { enabled: true, htmlTop: "", htmlBottom: "", js: "" };
   const fbCfg = getActiveFirebaseConfig();
   const projectId = fbCfg?.projectId || "hadad-360";
   const defaultAdmins = (ADMIN_EMAILS || []).join(", ");
 
   const buildRules = (csv) => {
-    const list = String(csv || defaultAdmins).split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
-    const cond = list.map((e) => `        request.auth.token.email == "${e}"`).join(" ||\n");
-    return `rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    function isAdmin() {\n      return request.auth != null && (\n${cond}\n      );\n    }\n    match /siteConfig/{docId} { allow read: if true; allow write: if isAdmin(); }\n    match /projects/{docId} { allow read: if true; allow write: if isAdmin(); }\n    match /leads/{docId} { allow create: if true; allow read, update, delete: if isAdmin(); }\n    match /adminSecrets/{docId} { allow read, write: if isAdmin(); }\n  }\n}`;
+    const list = [...new Set(String(csv || defaultAdmins).split(/[\s,;]+/)
+      .map(s => s.trim().toLowerCase()).filter(s => /^[a-z0-9._+%-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(s)))];
+    return `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null && request.auth.token.email_verified == true &&
+        request.auth.token.email is string && request.auth.token.email.lower() in ${JSON.stringify(list)};
+    }
+    function validLead() {
+      let d = request.resource.data;
+      let fields = ['name', 'phone', 'service', 'city', 'details', 'status', 'createdAt'];
+      return d.keys().hasOnly(fields) && d.keys().hasAll(fields) &&
+        d.name is string && d.name.size() >= 2 && d.name.size() <= 100 &&
+        d.phone is string && d.phone.size() >= 7 && d.phone.size() <= 30 &&
+        d.service is string && d.service.size() <= 180 &&
+        d.city is string && d.city.size() <= 120 && d.details is string && d.details.size() <= 2000 &&
+        d.status == 'new' && d.createdAt is string && d.createdAt.size() == 24;
+    }
+    match /siteConfig/main { allow read: if true; allow write: if isAdmin(); }
+    match /projects/{docId} { allow read: if true; allow write: if isAdmin(); }
+    match /leads/{docId} { allow create: if validLead(); allow read, update, delete: if isAdmin(); }
+    match /adminSecrets/aiConfig { allow read, write: if isAdmin(); }
+  }
+}`;
   };
 
   host.innerHTML = `
@@ -3655,12 +4059,12 @@ function renderAdminFirebaseEditor() {
     </div>
 
     <div class="editor-card">
-      <h4 style="margin:0 0 8px;">⚡ קוד חי בענן (HTML ו-JavaScript שנשמרים ב-Firebase)</h4>
+      <h4 style="margin:0 0 8px;">⚡ ארכיון קוד מותאם (HTML ו-JavaScript)</h4>
       <p style="margin:0 0 10px;font-size:0.84rem;color:var(--text-muted);">
-        רץ חי אצל כל המבקרים בלי לגעת בקבצים. בחירום ניתן להיכנס עם <code>?safemode=1</code> בכתובת כדי לעקוף קוד מותאם.
+        הקוד הישן נשמר כטקסט בלבד ולא רץ אצל מבקרים או מנהלים. שינוי קוד מצריך בדיקת בעל האתר ופרסום מסודר מקבצי האתר.
       </p>
       <label class="studio-check-label" style="margin-bottom:10px;">
-        <input type="checkbox" id="ed-cc-enabled" ${cc.enabled !== false ? "checked" : ""}> הפעל קוד HTML / JS מותאם
+        <input type="checkbox" id="ed-cc-enabled" disabled ${cc.enabled !== false ? "checked" : ""}> מצב ההפעלה שנשמר בגרסה הקודמת
       </label>
       <div class="form-group">
         <label>HTML מותאם בראש הדף (מעל אזור הפתיחה)</label>
@@ -3671,10 +4075,9 @@ function renderAdminFirebaseEditor() {
         <textarea id="ed-cc-bottom" rows="3" class="studio-code-area" style="min-height:80px;">${escapeHtml(cc.htmlBottom || "")}</textarea>
       </div>
       <div class="form-group">
-        <label>JavaScript חי (מקבל <code>api</code> עם <code>state, renderAllPublicSections, showToast</code>)</label>
+        <label>JavaScript מהגרסה הקודמת (טקסט בלבד)</label>
         <textarea id="ed-cc-js" rows="4" class="studio-code-area" style="min-height:100px;">${escapeHtml(cc.js || "")}</textarea>
       </div>
-      <button type="button" id="ed-cc-test-btn" class="btn btn-outline btn-xs">▶️ הרץ ובדוק JS עכשיו</button>
     </div>
 
     <div class="editor-card">
@@ -3692,7 +4095,7 @@ function renderAdminFirebaseEditor() {
         <input id="ed-rules-emails" dir="ltr" value="${escapeHtml(defaultAdmins)}">
       </div>
       <div class="form-group">
-        <label>קוד <code>firestore.rules</code> מוכן לפרסום ב-Firebase Console</label>
+        <label>תבנית <code>firestore.rules</code> לבדיקה לפני פרסום. אין להחליף חוקים קיימים בלי לבדוק הרשאות חופפות ונתיבים נוספים.</label>
         <textarea id="ed-rules-out" rows="6" class="studio-code-area" style="min-height:135px;">${escapeHtml(buildRules(defaultAdmins))}</textarea>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -3716,13 +4119,6 @@ function renderAdminFirebaseEditor() {
     $(id)?.addEventListener("input", syncCustomCode);
     $(id)?.addEventListener("change", syncCustomCode);
   });
-  $("ed-cc-test-btn").onclick = () => {
-    syncCustomCode();
-    state.config.cms = mergeCmsConfig(cms);
-    applyCmsCustomCode(true);
-    showToast("▶️ הקוד הורץ לבדיקה — לחץ 'שמור ופרסם לענן' כדי לשמור", "success");
-  };
-
   const loadDoc = async () => {
     if (!db || !state.isAdmin) return;
     const [col, id] = ($("fb-doc-sel").value || "").split("::");
@@ -3867,29 +4263,71 @@ function renderAdminJsonEditor() {
 
 async function saveAllConfigToCloud() {
   if (!db || !state.isAdmin || !state.draftConfig) return;
+  if (!navigator.onLine || !state.studioCloudReady || !state.studioProjectsReady) {
+    showToast('ממתינים לנתונים עדכניים מהענן. הטיוטה לא נשלחה. אפשר לנסות שוב אחרי חיבור וסנכרון.', 'error');
+    return;
+  }
   if (new Blob([JSON.stringify(state.draftConfig)]).size > 980000) {
     showToast("⚠️ הגדרות האתר חורגות ממגבלת 1MB בענן (לרוב בגלל תמונת לוגו/פתיחה כבדה) — הקטן תמונה ונסה שוב.", "error");
     return;
   }
   const btn = $("save-all-config-btn");
+  const studio = $("admin-studio-modal");
+  const body = studio.querySelector('.modal-body');
+  studio.setAttribute("aria-busy", "true");
+  body.inert = true;
+  $("discard-studio-btn").disabled = true;
   btn.disabled = true;
   btn.textContent = "שומר לענן...";
   setCloudStatus("syncing", "שומר את כל השינויים...");
   try {
-    await setDoc(doc(db, "siteConfig", "main"), state.draftConfig);
-    if ($("ai-provider-select")) {
-      await saveAiConfigToCloud(saveAiConfigFromUi(), true);
-    }
-    if (Array.isArray(state.draftProjects)) {
-      for (let i = 0; i < state.draftProjects.length; i++) {
-        const p = state.draftProjects[i];
-        if (!p.isAutoDetected || p._dirty) {
-          await persistSingleProject(p, i + 1);
-        }
+    const committedConfig = structuredClone(state.draftConfig);
+    const uid = state.user.uid;
+    const baseConfig = state.studioBaseConfig;
+    const baseProjects = state.studioBaseProjects;
+    const cfgChanged = canonicalContent(committedConfig) !== baseConfig;
+    const filterProjects = (p) => p._dirty;
+    const studioProjects = state.draftProjects || [];
+    const seedPackaged = baseProjects.size === 0 && studioProjects.some(filterProjects);
+    const writes = studioProjects.map((p,i) => ({p,i})).filter(({p}) => p._dirty || (seedPackaged && !p.isAutoDetected));
+    const pending = writes.map(({p,i}) => ({id:String(p.id),data:projectPayload(p,i+1)}));
+    if (pending.length > 150) throw new Error('יותר מדי עבודות לפרסום אחד. פרסמו בקבוצות קטנות יותר.');
+    const bytes = pending.reduce((total,x) => total + new Blob([JSON.stringify(x.data)]).size, 0);
+    if (bytes > 7000000) throw new Error('הפרסום כולל יותר מדי תמונות בבת אחת. חלקו אותו לפעולות קטנות יותר.');
+    const ref = doc(db, 'siteConfig', 'main');
+    await runTransaction(db, async tx => {
+      if (!state.isAdmin || state.user?.uid !== uid) throw new Error('חשבון הניהול השתנה.');
+      if (cfgChanged) {
+        const current = await tx.get(ref);
+        if (canonicalContent(mergeSiteConfig(current.exists() ? current.data() : {})) !== baseConfig)
+          throw new Error('תוכן האתר השתנה בענן. הטיוטה נשארה פתוחה. שמרו עותק שלה לפני טעינה מחדש.');
       }
+      const docsToWrite = await Promise.all(pending.map(async ({id,data}) => {
+        const projectRef = doc(db,'projects',id);
+        const current = await tx.get(projectRef);
+        const known = baseProjects.get(id);
+        const {id: _storedId, ...currentFields} = current.exists() ? current.data() : {};
+        if ((current.exists() ? canonicalContent(currentFields) : undefined) !== known)
+          throw new Error('אחת העבודות השתנתה בענן. הטיוטה נשארה פתוחה.');
+        return {ref:projectRef,data};
+      }));
+      if (!state.isAdmin || state.user?.uid !== uid) throw new Error('חשבון הניהול השתנה.');
+      if (cfgChanged) tx.set(ref,committedConfig);
+      for (const x of docsToWrite) tx.set(x.ref,x.data,{merge:true});
+    });
+    if (!state.isAdmin || state.user?.uid !== uid) return;
+    if (cfgChanged) {
+      state.config = mergeSiteConfig(committedConfig);
+      state.studioBaseConfig = canonicalContent(mergeSiteConfig(state.config));
+      renderAllPublicSections();
     }
-    state.config = mergeSiteConfig(structuredClone(state.draftConfig));
-    renderAllPublicSections();
+    for (const {id,data} of pending) {
+      const before = state.cloudProjects.find(p => String(p.id) === id);
+      const merged = {...before,...data,id};
+      const {id: _id,...fields} = merged;
+      state.studioBaseProjects.set(id, canonicalContent(fields));
+    }
+    studioProjects.forEach(p => { delete p._dirty; });
     markStudioDirty(false);
     setCloudStatus("online", "מסונכרן לענן ✓");
     showToast("✅ כל השינויים והתמונות נשמרו ופורסמו באתר!", "success");
@@ -3897,7 +4335,11 @@ async function saveAllConfigToCloud() {
     setCloudStatus("error", "שגיאת שמירה");
     showToast(`❌ השמירה נכשלה: ${err.message}`, "error");
   } finally {
+    body.inert = false;
+    studio.removeAttribute("aria-busy");
+    $("discard-studio-btn").disabled = false;
     btn.disabled = false;
+    if (studio === topDialog() && document.activeElement === document.body) btn.focus();
     btn.textContent = "💾 שמור ופרסם שינויים לענן";
   }
 }
@@ -3927,10 +4369,11 @@ async function seedDefaultDataToCloud() {
 function initPwaAndServiceWorker() {
   if ("serviceWorker" in navigator) {
     let refreshing = false;
+    const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (refreshing) return;
       refreshing = true;
-      window.location.reload();
+      if (hadController) showToast("גרסה חדשה זמינה. רעננו לאחר סיום העבודה.");
     });
 
     navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
@@ -4004,18 +4447,27 @@ function initPwaAndServiceWorker() {
   });
 }
 
-function initTheme() {
-  const saved = localStorage.getItem("avi_theme");
-  const isDark = saved === "dark";
+function applyLocalTheme(isDark) {
   document.body.classList.toggle("dark-mode", isDark);
-  if ($("theme-toggle-btn")) $("theme-toggle-btn").textContent = isDark ? "☀️" : "🌙";
+  const toggle = $("theme-toggle-btn");
+  if (!toggle) return;
+  toggle.setAttribute("aria-pressed", String(isDark));
+  toggle.title = isDark ? "מעבר למצב יום" : "מעבר למצב לילה";
+  toggle.innerHTML = isDark ? ICONS.sun : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20.5 14.5a8.5 8.5 0 0 1-11-11 8.5 8.5 0 1 0 11 11Z"/></svg>';
+  toggle.firstElementChild?.setAttribute("aria-hidden", "true");
+}
+
+function initTheme() {
+  let saved;
+  try { saved = localStorage.getItem("avi_theme"); } catch {}
+  const isDark = saved === "dark";
+  applyLocalTheme(isDark);
 
   if ($("theme-toggle-btn")) {
     $("theme-toggle-btn").onclick = () => {
       const nextDark = !document.body.classList.contains("dark-mode");
-      document.body.classList.toggle("dark-mode", nextDark);
-      localStorage.setItem("avi_theme", nextDark ? "dark" : "light");
-      $("theme-toggle-btn").textContent = nextDark ? "☀️" : "🌙";
+      applyLocalTheme(nextDark);
+      try { localStorage.setItem("avi_theme", nextDark ? "dark" : "light"); } catch {}
     };
   }
 }
@@ -4027,28 +4479,35 @@ function initSmartScrollDock() {
   const divider = $("scroll-dock-divider");
   if (!dock || !upBtn || !downBtn) return;
 
+  let dockFrame;
   const updateDock = () => {
-    const docEl = document.documentElement;
-    const maxScroll = Math.max(0, docEl.scrollHeight - window.innerHeight);
-    if (maxScroll < 260) {
-      dock.classList.add("is-hidden");
-      return;
+    const docEl = document.scrollingElement || document.documentElement;
+    const maxScroll = Math.max(0, docEl.scrollHeight - docEl.clientHeight);
+    const y = Math.max(0, docEl.scrollTop);
+    const showUp = maxScroll > 4 && y > 4;
+    const showDown = maxScroll > 4 && y < maxScroll - 4;
+    if ((!showUp && document.activeElement === upBtn) || (!showDown && document.activeElement === downBtn)) {
+      $(showUp ? "site-footer" : "main-content")?.focus({ preventScroll: true });
     }
-    dock.classList.remove("is-hidden");
-    const y = window.scrollY;
-    const showUp = y > 160;
-    const showDown = y < maxScroll - 160;
+    dock.hidden = !(showUp || showDown);
     upBtn.hidden = !showUp;
     downBtn.hidden = !showDown;
     if (divider) divider.hidden = !(showUp && showDown);
   };
-
-  upBtn.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
-  downBtn.onclick = () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
-
-  window.addEventListener("scroll", updateDock, { passive: true });
-  window.addEventListener("resize", updateDock, { passive: true });
-  setTimeout(updateDock, 250);
+  const scheduleDockUpdate = () => {
+    cancelAnimationFrame(dockFrame);
+    dockFrame = requestAnimationFrame(updateDock);
+  };
+  const jump = (bottom) => window.scrollTo({
+    top: bottom ? document.documentElement.scrollHeight : 0,
+    behavior: reducedMotion.matches ? "instant" : "smooth"
+  });
+  upBtn.onclick = () => jump(false);
+  downBtn.onclick = () => jump(true);
+  window.addEventListener("scroll", scheduleDockUpdate, { passive: true });
+  window.addEventListener("resize", scheduleDockUpdate, { passive: true });
+  if (typeof ResizeObserver === "function") new ResizeObserver(scheduleDockUpdate).observe(document.body);
+  scheduleDockUpdate();
 }
 
 function setupEventListeners() {
@@ -4061,23 +4520,49 @@ function setupEventListeners() {
   const toggle = $("menu-toggle");
   const nav = $("main-nav");
   if (toggle && nav) {
-    toggle.onclick = () => {
-      const open = nav.classList.toggle("open");
+    const setMenu = (open) => {
+      nav.classList.toggle("open", open);
       toggle.setAttribute("aria-expanded", String(open));
+      toggle.setAttribute("aria-label", open ? "סגור תפריט" : "פתח תפריט");
     };
-    nav.querySelectorAll("a").forEach((a) => {
-      a.onclick = () => {
-        nav.classList.remove("open");
-        toggle.setAttribute("aria-expanded", "false");
-      };
+    toggle.onclick = () => {
+      const open = !nav.classList.contains("open");
+      setMenu(open);
+      if (open) nav.querySelector("a:not([hidden])")?.focus({ preventScroll: true });
+    };
+    nav.addEventListener("click", (e) => {
+      const link = e.target.closest("a");
+      if (link && nav.classList.contains("open")) {
+        setMenu(false);
+        const target = $(link.hash.slice(1));
+        if (target) {
+          target.tabIndex = -1;
+          target.focus({ preventScroll: true });
+        }
+      }
     });
+    document.addEventListener("click", (e) => {
+      if (!nav.contains(e.target) && !toggle.contains(e.target)) setMenu(false);
+    });
+    document.addEventListener("focusin", (e) => {
+      if (!nav.contains(e.target) && !toggle.contains(e.target)) setMenu(false);
+    });
+    const compact = matchMedia("(max-width: 1120px)");
+    compact.addEventListener("change", () => setMenu(false));
   }
 
   // Hero Showcase Controls & Touch Swipe
   if ($("hero-prev-btn")) $("hero-prev-btn").onclick = (e) => { e.stopPropagation(); renderHeroSlide(state.heroSlideIndex - 1); restartHeroAutoplay(); };
   if ($("hero-next-btn")) $("hero-next-btn").onclick = (e) => { e.stopPropagation(); renderHeroSlide(state.heroSlideIndex + 1); restartHeroAutoplay(); };
-  if ($("hero-featured-img")) {
-    $("hero-featured-img").onclick = (e) => {
+  if ($("hero-autoplay-btn")) $("hero-autoplay-btn").onclick = () => {
+    state.heroAutoEnabled = !state.heroAutoEnabled;
+    restartHeroAutoplay();
+  };
+  reducedMotion.addEventListener("change", (e) => {
+    if (e.matches) { state.heroAutoEnabled = false; restartHeroAutoplay(); }
+  });
+  if ($("hero-open-image")) {
+    $("hero-open-image").onclick = (e) => {
       e.preventDefault();
       e.stopPropagation();
       openLightboxWithList(state.heroSlides, state.heroSlideIndex);
@@ -4129,28 +4614,35 @@ function setupEventListeners() {
   }
 
   document.addEventListener("keydown", (e) => {
+    const active = topDialog();
+    if (active) {
+      if (e.key === "Escape") { e.preventDefault(); requestCloseModal(active.id); }
+      if (e.key === "Tab") {
+        const nodes = dialogTargets(active);
+        const index = nodes.indexOf(document.activeElement);
+        if (index < 0 || (e.shiftKey ? index === 0 : index === nodes.length - 1)) {
+          e.preventDefault();
+          (nodes[e.shiftKey ? nodes.length - 1 : 0] || active).focus();
+        }
+      }
+      if (active.id === "lightbox" && !$("lightbox-next").hidden) {
+        if (e.key === "ArrowRight") { e.preventDefault(); $("lightbox-prev").click(); }
+        if (e.key === "ArrowLeft") { e.preventDefault(); $("lightbox-next").click(); }
+      }
+      return;
+    }
     if (e.key === "Escape") {
       if ($("cms-ctx-backdrop") && !$("cms-ctx-backdrop").hidden) { closeCmsContextMenu(); return; }
-      closeLightbox();
-      closeModal("admin-login-modal");
-      if ($("admin-studio-modal")?.classList.contains("open")) {
-        if (state.studioHasUnsaved && !confirm("לצאת מהסטודיו ללא שמירה?")) return;
-        markStudioDirty(false);
-        applyCmsTheme(ensureCms().theme || {});
+      if (!$("live-edit-drawer")?.hidden) { closeLiveEditDrawer(true); return; }
+      if (nav?.classList.contains("open")) {
+        toggle.focus({ preventScroll: true });
+        toggle.click();
       }
-      closeModal("admin-studio-modal");
-      closeModal("pwa-install-modal");
-      closeModal("share-modal");
-      if (!$("live-edit-drawer")?.hidden) closeLiveEditDrawer(true);
-    }
-    if ($("lightbox")?.classList.contains("open")) {
-      if (e.key === "ArrowRight") $("lightbox-prev")?.click();
-      if (e.key === "ArrowLeft") $("lightbox-next")?.click();
     }
   });
 
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
-    btn.onclick = () => closeModal(btn.dataset.closeModal);
+    btn.onclick = () => requestCloseModal(btn.dataset.closeModal);
   });
   ["share-modal", "pwa-install-modal", "admin-login-modal"].forEach((id) => {
     const modal = $(id);
@@ -4207,7 +4699,7 @@ function setupEventListeners() {
     try {
       const dataUrl = await compressImageForFirestore(file, 256, 180000);
       if ($("admin-studio-modal")?.classList.contains("open") && state.draftConfig) {
-        ensureCms(state.draftConfig).brandIcon = dataUrl;
+        state.draftConfig.cms.brandIcon = dataUrl;
         if ($("ed-brand-icon-url")) $("ed-brand-icon-url").value = dataUrl;
         if ($("ed-logo-preview")) $("ed-logo-preview").src = dataUrl;
         markStudioDirty(true);
@@ -4254,42 +4746,31 @@ function setupEventListeners() {
   }
 
   // Admin add / upload buttons
-  if ($("admin-add-project-btn")) {
-    $("admin-add-project-btn").onclick = async () => {
-      if (!db || !state.isAdmin) return;
-      if (state.liveEditMode) state.liveSessionDirty = true;
-      const newId = `proj-${Date.now()}`;
-      await setDoc(doc(db, "projects", newId), {
-        title: "עבודה חדשה", category: "שיפוצים", location: "", description: "",
-        image: "./icon.svg", images: [], order: 0, hidden: false
-      });
-      showToast("➕ נוספה עבודה חדשה — העלה תמונה וערוך פרטים", "success");
-    };
-  }
-  if ($("admin-multi-upload-input")) {
-    $("admin-multi-upload-input").onchange = async (e) => {
-      const files = Array.from(e.target.files || []);
-      if (!files.length || !db || !state.isAdmin) return;
-      setCloudStatus("syncing", `מעלה ${files.length} תמונות...`);
-      try {
-        for (let i = 0; i < files.length; i++) {
-          const compressed = await compressImageForFirestore(files[i], 1100, 480000);
-          const newId = `proj-${Date.now()}-${i}`;
-          await setDoc(doc(db, "projects", newId), {
-            title: `עבודה חדשה #${state.projects.length + i + 1}`,
-            category: "שיפוצים", location: "", description: "",
-            image: compressed, images: [compressed], order: 0, hidden: false
-          });
-        }
-        setCloudStatus("online", "מסונכרן לענן ✓");
-        showToast(`✅ הועלו ${files.length} עבודות חדשות!`, "success");
-      } catch (err) {
-        showToast(`❌ שגיאה בהעלאה: ${err.message}`, "error");
-      } finally {
-        e.target.value = "";
+  if ($("admin-add-project-btn")) $("admin-add-project-btn").onclick = () => {
+    if (!state.isAdmin || !state.draftProjects) return;
+    newDraftProject();
+    renderAdminProjectsEditor();
+    $("admin-projects-list").lastElementChild?.querySelector('[data-f="title"]')?.focus();
+  };
+  if ($("admin-multi-upload-input")) $("admin-multi-upload-input").onchange = async (e) => {
+    const files = [...(e.target.files || [])];
+    if (!files.length || !state.isAdmin || !state.draftProjects) return;
+    const draft = state.draftProjects;
+    let added = 0;
+    try {
+      for (const file of files) {
+        const image = await compressImageForFirestore(file, 1100, 430000);
+        if (!state.isAdmin || state.draftProjects !== draft || !$("admin-studio-modal").classList.contains('open')) return;
+        newDraftProject({image,images:[image]});
+        added++;
       }
-    };
-  }
+      showToast(`${added} עבודות נוספו לטיוטה. לחצו על כפתור הפרסום כדי להעלות לאתר.`, 'success');
+    } catch { showToast('לא ניתן לטעון את כל התמונות. תמונות שנטענו נשארו בטיוטה.', 'error'); }
+    finally {
+      if (state.isAdmin && state.draftProjects === draft) renderAdminProjectsEditor();
+      e.target.value = '';
+    }
+  };
 
   if ($("admin-add-service-btn")) $("admin-add-service-btn").onclick = () => {
     state.draftConfig.services.push({ id: `srv-${Date.now()}`, icon: "wrench", title: "שירות חדש", description: "" });
@@ -4310,10 +4791,12 @@ function setupEventListeners() {
   };
   if ($("admin-add-testimonial-btn")) $("admin-add-testimonial-btn").onclick = () => {
     state.draftConfig.testimonials.push({ name: "שם הלקוח", location: "", project: "", quote: "" });
+    markStudioDirty(true);
     renderAdminTrustEditor();
   };
   if ($("admin-add-faq-btn")) $("admin-add-faq-btn").onclick = () => {
     state.draftConfig.faqs.push({ question: "שאלה חדשה?", answer: "" });
+    markStudioDirty(true);
     renderAdminTrustEditor();
   };
 
@@ -4327,6 +4810,7 @@ function setupEventListeners() {
       btn.disabled = true;
       try {
         const cfg = saveAiConfigFromUi();
+        if (!confirm("לשמור את מפתחות ה-AI ב-Firebase? הם נשמרים ללא הצפנה ברמת היישום. המשיכו רק אם חוקי Firestore מגבילים גישה למנהלים מורשים.")) return;
         await saveAiConfigToCloud(cfg);
       } catch (err) {
         showToast(`❌ השמירה לענן נכשלה (וודא שעדכנת את חוקי Firestore): ${err.message}`, "error");
@@ -4337,8 +4821,7 @@ function setupEventListeners() {
   }
   if ($("ai-test-btn")) {
     $("ai-test-btn").onclick = async () => {
-      const cfg = saveAiConfigFromUi();
-      saveAiConfigToCloud(cfg, true).catch(() => {});
+      saveAiConfigFromUi();
       const status = $("ai-test-status");
       status.textContent = "⏳ בודק חיבור...";
       status.style.color = "var(--text-muted)";
@@ -4410,27 +4893,25 @@ function setupEventListeners() {
     };
   }
 
-  // Backup export / import (שומר ומשחזר הכל כולל מפתחות ה-API)
+  // Content-only backup; do not export leads or credentials.
   if ($("export-backup-btn")) {
     $("export-backup-btn").onclick = () => {
-      if ($("admin-studio-modal")?.classList.contains("open")) saveAiConfigFromUi();
+      if (!state.isAdmin) return;
       const payload = {
-        version: 2,
+        version: 3,
         exportedAt: new Date().toISOString(),
         config: state.draftConfig || state.config,
         projects: state.projects,
         cloudProjects: state.cloudProjects,
-        leads: state.leads,
-        aiConfig: getAiConfig(),
         theme: localStorage.getItem("avi_theme") || "light"
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `hadad360-full-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `hadad360-content-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(a.href);
-      showToast("📤 גיבוי מלא (כולל מפתחות API ותמונות) ירד למכשיר — שמור במקום פרטי", "success");
+      showToast("📤 גיבוי תוכן האתר ירד למכשיר, ללא פניות ומפתחות AI", "success");
     };
   }
   if ($("import-backup-file")) {
@@ -4443,9 +4924,13 @@ function setupEventListeners() {
 
         const batch = writeBatch(db);
         batch.set(doc(db, "siteConfig", "main"), parsed.config);
-        const projectsToRestore = Array.isArray(parsed.cloudProjects) && parsed.cloudProjects.length
-          ? parsed.cloudProjects
-          : parsed.projects;
+        const projectsToRestore = Array.isArray(parsed.cloudProjects) && (parsed.version >= 3 || parsed.cloudProjects.length)
+          ? parsed.cloudProjects : parsed.projects;
+        if (typeof parsed.config !== "object" || Array.isArray(parsed.config) || projectsToRestore.length > 499 ||
+          !projectsToRestore.every(p => p && typeof p === "object" && (!p.id || (typeof p.id === "string" && !p.id.includes("/"))))) {
+          throw new Error("נתוני האתר או רשימת העבודות בגיבוי אינם תקינים.");
+        }
+        if (!confirm(`לפרסם את הגדרות האתר ו-${projectsToRestore.length} עבודות מהגיבוי? עבודות אחרות לא יימחקו. פניות ומפתחות AI לא ייובאו.`)) return;
         projectsToRestore.forEach((p, idx) => {
           const { id, isAutoDetected, _dirty, ...rest } = p;
           batch.set(doc(db, "projects", id || `proj-${Date.now()}-${idx}`), {
@@ -4456,18 +4941,12 @@ function setupEventListeners() {
         });
         await batch.commit();
 
-        if (parsed.aiConfig && typeof parsed.aiConfig === "object") {
-          localStorage.setItem(AI_CFG_KEY, JSON.stringify(parsed.aiConfig));
-          populateAiSettingsUi();
-          await saveAiConfigToCloud(parsed.aiConfig, true);
-        }
         if (parsed.theme === "dark" || parsed.theme === "light") {
           localStorage.setItem("avi_theme", parsed.theme);
-          document.body.classList.toggle("dark-mode", parsed.theme === "dark");
-          if ($("theme-toggle-btn")) $("theme-toggle-btn").textContent = parsed.theme === "dark" ? "☀️" : "🌙";
+          applyLocalTheme(parsed.theme === "dark");
         }
 
-        showToast("✅ הגיבוי המלא שוחזר (כולל מפתחות AI) ופורסם לענן!", "success");
+        showToast("✅ תוכן האתר והעבודות מהגיבוי פורסמו לענן.", "success");
         closeModal("admin-studio-modal");
       } catch (err) {
         showToast(`❌ הייבוא נכשל: ${err.message}`, "error");
@@ -4480,15 +4959,26 @@ function setupEventListeners() {
   // Contact / Lead Form
   const form = $("lead-form");
   const statusEl = $("form-status");
+  if ($("send-wa-btn")) $("send-wa-btn").disabled = false;
+  if ($("send-form-btn")) $("send-form-btn").disabled = false;
+  let leadBusy = false;
   function getLeadValues() {
     const name = $("lead-name").value.trim();
     const phone = $("lead-phone").value.trim();
     const service = $("lead-service").value;
     const city = $("lead-city").value.trim();
     const details = $("lead-details").value.trim();
-    if (name.length < 2 || phone.replace(/\D/g, "").length < 7) {
-      statusEl.textContent = "נא למלא שם מלא ומספר טלפון תקין.";
+    const phoneDigits = phone.replace(/\D/g, "");
+    const badName = name.length < 2 || name.length > 100;
+    const badPhone = !/^\+?[\d ().-]+$/.test(phone) || phoneDigits.length < 7 || phoneDigits.length > 15 || phone.length > 30;
+    for (const [id, bad] of [["lead-name", badName], ["lead-phone", badPhone]]) {
+      if (bad) $(id).setAttribute("aria-invalid", "true");
+      else $(id).removeAttribute("aria-invalid");
+    }
+    if (badName || badPhone) {
+      statusEl.textContent = badName ? "נא למלא שם באורך 2 עד 100 תווים." : "נא למלא מספר טלפון תקין.";
       statusEl.className = "form-status error";
+      $(badName ? "lead-name" : "lead-phone").focus();
       return null;
     }
     return { name, phone, service, city, details };
@@ -4496,6 +4986,7 @@ function setupEventListeners() {
 
   if ($("send-wa-btn")) {
     $("send-wa-btn").onclick = () => {
+      if (leadBusy) return;
       const vals = getLeadValues();
       if (!vals) return;
       const b = state.config.business || DEFAULT_SITE_CONFIG.business;
@@ -4507,8 +4998,8 @@ function setupEventListeners() {
         vals.city ? `אזור: ${vals.city}` : "",
         vals.details ? `פרטים: ${vals.details}` : ""
       ].filter(Boolean).join("\n");
-      statusEl.textContent = "פותח וואטסאפ עם ההודעה המוכנה...";
-      statusEl.className = "form-status success";
+      statusEl.textContent = "ההודעה מוכנה בוואטסאפ. כדי לשלוח אותה, יש ללחוץ על שליחה בוואטסאפ.";
+      statusEl.className = "form-status";
       window.open(buildWhatsAppUrl(b.whatsappNumber, msg), "_blank", "noopener,noreferrer");
     };
   }
@@ -4516,45 +5007,78 @@ function setupEventListeners() {
   if (form) {
     form.onsubmit = async (e) => {
       e.preventDefault();
+      if (leadBusy) return;
       const vals = getLeadValues();
       if (!vals) return;
       const b = state.config.business || DEFAULT_SITE_CONFIG.business;
+      const endpoint = httpsUrl(b.formspreeEndpoint);
       const btn = $("send-form-btn");
-      btn.disabled = true;
-      statusEl.textContent = "שולח את הפנייה...";
-      statusEl.className = "form-status";
+      const wa = $("send-wa-btn");
+      const status = (text, kind = "") => {
+        statusEl.textContent = text;
+        statusEl.className = `form-status ${kind}`.trim();
+      };
+      if (!navigator.onLine) {
+        status("אין חיבור לאינטרנט. הפנייה לא נשלחה והפרטים נשארו בטופס.", "error");
+        return;
+      }
+      if (!db && !endpoint && (firebaseStatus !== "not-configured" || b.formspreeEndpoint)) {
+        status("הטופס אינו זמין כרגע. הפרטים נשארו בטופס, אפשר לשלוח בוואטסאפ או להתקשר.", "error");
+        return;
+      }
+      if (!db && !endpoint) {
+        const subject = encodeURIComponent(`פנייה חדשה מהאתר: ${vals.service} (${vals.name})`);
+        const body = encodeURIComponent(`שם: ${vals.name}\nטלפון: ${vals.phone}\nתחום: ${vals.service}\nאזור: ${vals.city}\n\nפרטים:\n${vals.details}`);
+        if (!b.email || !/^[^@\s?&]+@[^@\s?&]+$/.test(b.email)) {
+          status("לא הוגדר יעד לטופס. אפשר לשלוח בוואטסאפ או להתקשר.", "error");
+          return;
+        }
+        status("פותח טיוטה בתוכנת המייל. הפנייה תישלח רק אחרי שתלחצו שם על שליחה.");
+        window.location.href = `mailto:${b.email}?subject=${subject}&body=${body}`;
+        return;
+      }
+      leadBusy = true;
+      btn.disabled = wa.disabled = true;
+      status("שולח את הפנייה...");
+      const delay = setTimeout(() => status("עדיין ממתינים לאישור קבלה. אין לשלוח שוב בינתיים."), 8000);
+      const routes = [];
+      if (db) {
+        routes.push({ cloud: true, send: () => setDoc(doc(collection(db, "leads")), {
+          ...vals, status: "new", createdAt: new Date().toISOString()
+        }) });
+      }
+      if (endpoint) {
+        routes.push({ cloud: false, send: async () => {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 12000);
+          try {
+            const response = await fetch(endpoint, {
+              method: "POST", redirect: "error", credentials: "omit", signal: controller.signal,
+              headers: { Accept: "application/json", "Content-Type": "application/json" },
+              body: JSON.stringify(vals)
+            });
+            if (!response.ok) throw new Error(`Form response ${response.status}`);
+          } finally { clearTimeout(timeout); }
+        } });
+      }
+      // Preserve both configured destinations. A rejected notification does not negate a saved lead.
+      // If either acknowledges, release the UI immediately instead of waiting for the other channel.
       try {
-        let sentToCloud = false;
-        if (db && isFirebaseConfigured()) {
-          await setDoc(doc(db, "leads", `lead-${Date.now()}`), {
-            ...vals, status: "new", createdAt: new Date().toISOString()
-          });
-          sentToCloud = true;
-        }
-        if (b.formspreeEndpoint && b.formspreeEndpoint.startsWith("https://")) {
-          await fetch(b.formspreeEndpoint, {
-            method: "POST",
-            headers: { Accept: "application/json", "Content-Type": "application/json" },
-            body: JSON.stringify(vals)
-          });
-          sentToCloud = true;
-        }
-        if (sentToCloud) {
-          statusEl.textContent = "✅ הפנייה התקבלה בהצלחה! אבי יחזור אליך בהקדם.";
-          statusEl.className = "form-status success";
-          form.reset();
-        } else {
-          const subject = encodeURIComponent(`פנייה חדשה מהאתר – ${vals.service} (${vals.name})`);
-          const body = encodeURIComponent(`שם: ${vals.name}\nטלפון: ${vals.phone}\nתחום: ${vals.service}\nאזור: ${vals.city}\n\nפרטים:\n${vals.details}`);
-          window.location.href = `mailto:${b.email}?subject=${subject}&body=${body}`;
-          statusEl.textContent = "פותח את תוכנת המייל לשליחת ההודעה...";
-          statusEl.className = "form-status success";
-        }
+        await Promise.any(routes.map((route) => Promise.resolve().then(route.send).catch((err) => {
+          if (route.cloud) console.warn("Lead submission did not receive Firestore confirmation", err?.code || err?.name);
+          throw err;
+        })));
+        status("הפנייה התקבלה בהצלחה.", "success");
+        // If the visitor edited the form while it was pending, keep those edits.
+        const current = [$("lead-name").value.trim(), $("lead-phone").value.trim(), $("lead-service").value,
+            $("lead-city").value.trim(), $("lead-details").value.trim()];
+        if (current.every((v, i) => v === Object.values(vals)[i])) form.reset();
       } catch {
-        statusEl.textContent = "אירעה שגיאה בשליחה. מומלץ ללחוץ על כפתור הוואטסאפ או להתקשר ישירות.";
-        statusEl.className = "form-status error";
+        status("לא התקבל אישור לשליחה. הפרטים נשארו בטופס. אפשר לפנות בוואטסאפ או בטלפון.", "error");
       } finally {
-        btn.disabled = false;
+        clearTimeout(delay);
+        leadBusy = false;
+        btn.disabled = wa.disabled = false;
       }
     };
   }

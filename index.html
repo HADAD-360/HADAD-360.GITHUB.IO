@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
-  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.png">
 
   <!-- Open Graph / WhatsApp Preview -->
   <meta property="og:type" content="website">
@@ -28,9 +28,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js">
-  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js">
-  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js">
 
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
@@ -100,7 +97,7 @@
         <button type="button" id="header-share-btn" class="icon-toggle-btn" title="שתף את האתר" aria-label="שתף את האתר">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
         </button>
-        <button type="button" id="theme-toggle-btn" class="icon-toggle-btn" title="החלף מצב יום/לילה" aria-label="החלף מצב תצוגה">🌙</button>
+        <button type="button" id="theme-toggle-btn" class="icon-toggle-btn" title="החלף מצב יום/לילה" aria-label="מצב לילה" aria-pressed="false"></button>
         <a id="header-phone-btn" href="tel:0532120390" class="btn btn-navy btn-sm btn-header-phone">
           <span>חייגו</span>
           <span class="ltr-val" id="header-phone-text">053-2120390</span>
@@ -113,7 +110,7 @@
     </div>
   </header>
 
-  <main id="main-content">
+  <main id="main-content" tabindex="-1">
     <div id="cms-custom-html-top" hidden></div>
 
     <!-- Hero -->
@@ -122,7 +119,7 @@
         <div class="hero-copy">
           <div class="hero-top-badges">
             <div class="hero-badge" id="hero-badge">מקצועיות • אמינות • תוצאה</div>
-            <button type="button" id="install-pwa-btn" class="install-pwa-btn">📲 התקן אפליקציה</button>
+            <button type="button" id="install-pwa-btn" class="install-pwa-btn">התקנת אפליקציה</button>
             <button type="button" id="hero-share-btn" class="hero-share-btn">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
               <span>שתף את האתר</span>
@@ -152,7 +149,10 @@
 
         <div class="hero-media">
           <div class="hero-card hero-showcase" id="hero-showcase">
-            <img id="hero-featured-img" src="./icon.svg" alt="עבודות שיפוץ של אבי חדד" loading="eager">
+            <button type="button" class="hero-image-btn" id="hero-open-image" aria-label="הגדלת תמונת העבודה">
+              <img id="hero-featured-img" src="./2.jpg" alt="עבודות שיפוץ של אבי חדד" loading="eager" fetchpriority="high">
+            </button>
+            <button type="button" class="hero-autoplay-btn" id="hero-autoplay-btn" hidden aria-label="השהיית החלפת תמונות">Ⅱ</button>
             <span class="hero-slide-badge" id="hero-slide-cat">עבודות מהשטח</span>
             <button type="button" class="hero-slide-nav hero-slide-prev" id="hero-prev-btn" aria-label="עבודה קודמת">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
@@ -163,7 +163,7 @@
             <div class="hero-card-caption">
               <div class="hero-slide-meta">
                 <span id="hero-slide-location"></span>
-                <span id="hero-slide-counter"></span>
+                <span id="hero-slide-counter" dir="ltr"></span>
               </div>
               <strong id="hero-featured-caption">עבודות נבחרות מהשטח</strong>
               <p id="hero-slide-desc"></p>
@@ -175,7 +175,7 @@
     </section>
 
     <!-- Trust Stats -->
-    <section class="stats-section" aria-label="נתוני אמון">
+    <section id="site-stats" class="stats-section" aria-label="נתוני אמון">
       <div class="container">
         <div class="stats-grid" id="stats-grid"></div>
       </div>
@@ -201,7 +201,7 @@
           <h2>עבודות נבחרות מהשטח</h2>
           <p>הצצה לפרויקטים שביצענו — לחצו על כל תמונה להגדלה ולפרטים נוספים.</p>
         </div>
-        <div class="filter-bar" id="project-filters" role="tablist" aria-label="סינון עבודות לפי קטגוריה"></div>
+        <div class="filter-bar" id="project-filters" role="group" aria-label="סינון עבודות לפי קטגוריה"></div>
         <div class="projects-grid" id="projects-grid"></div>
       </div>
     </section>
@@ -219,7 +219,7 @@
     </section>
 
     <!-- Why Us -->
-    <section class="section">
+    <section class="section" id="site-why">
       <div class="container">
         <div class="section-header">
           <span class="section-eyebrow">הערך המוסף שלנו</span>
@@ -314,11 +314,11 @@
               <div class="form-row">
                 <div class="form-group">
                   <label for="lead-name">שם מלא *</label>
-                  <input type="text" id="lead-name" required placeholder="השם שלך">
+                  <input type="text" id="lead-name" autocomplete="name" minlength="2" maxlength="100" required placeholder="השם שלך">
                 </div>
                 <div class="form-group">
                   <label for="lead-phone">טלפון *</label>
-                  <input type="tel" id="lead-phone" required placeholder="050-0000000" dir="ltr">
+                  <input type="tel" id="lead-phone" autocomplete="tel" inputmode="tel" maxlength="30" required placeholder="050-0000000" dir="ltr">
                 </div>
               </div>
               <div class="form-row">
@@ -328,17 +328,18 @@
                 </div>
                 <div class="form-group">
                   <label for="lead-city">עיר / יישוב</label>
-                  <input type="text" id="lead-city" placeholder="היכן ממוקם הנכס?">
+                  <input type="text" id="lead-city" autocomplete="address-level2" maxlength="120" placeholder="היכן ממוקם הנכס?">
                 </div>
               </div>
               <div class="form-group">
                 <label for="lead-details">תיאור קצר של העבודה</label>
-                <textarea id="lead-details" rows="4" placeholder="ספרו בקצרה מה תרצו לבצע, מתי מתאים לכם ומה חשוב שנדע..."></textarea>
+                <textarea id="lead-details" maxlength="2000" rows="4" placeholder="ספרו בקצרה מה תרצו לבצע, מתי מתאים לכם ומה חשוב שנדע..."></textarea>
               </div>
               <div class="form-actions">
-                <button type="button" id="send-wa-btn" class="btn btn-whatsapp">💬 שליחה מהירה בוואטסאפ</button>
-                <button type="submit" id="send-form-btn" class="btn btn-navy">📩 השארת פנייה</button>
+                <button type="button" id="send-wa-btn" disabled class="btn btn-whatsapp">שליחה מהירה בוואטסאפ</button>
+                <button type="submit" id="send-form-btn" disabled class="btn btn-navy">השארת פנייה</button>
               </div>
+              <noscript><p>להצעת מחיר, אפשר להתקשר או לשלוח וואטסאפ דרך כפתורי הקשר באתר.</p></noscript>
               <div id="form-status" class="form-status" role="status" aria-live="polite"></div>
             </form>
           </div>
@@ -346,11 +347,12 @@
       </div>
     </section>
 
+    <div id="site-extra-panels"></div>
     <div id="cms-custom-html-bottom" hidden></div>
   </main>
 
   <!-- Footer -->
-  <footer class="site-footer">
+  <footer class="site-footer" id="site-footer" tabindex="-1">
     <div class="container footer-inner">
       <div>
         <strong id="footer-brand" style="color:#fff">אבי חדד – שיפוצים</strong>
@@ -361,8 +363,8 @@
         <a href="#services">שירותים</a>
         <a href="#projects">עבודות</a>
         <a href="#contact">יצירת קשר</a>
-        <button type="button" id="footer-share-btn" class="admin-trigger-btn">📤 שתף</button>
-        <button type="button" id="open-admin-entry-btn" class="admin-trigger-btn">🔐 ניהול אתר</button>
+        <button type="button" id="footer-share-btn" class="admin-trigger-btn">שתף</button>
+        <button type="button" id="open-admin-entry-btn" class="admin-trigger-btn">ניהול אתר</button>
       </div>
     </div>
   </footer>
@@ -375,27 +377,27 @@
   </a>
 
   <!-- Smart Scroll Up / Down Dock -->
-  <div class="scroll-dock" id="scroll-dock" aria-label="ניווט מהיר בדף">
-    <button type="button" class="scroll-btn" id="scroll-top-btn" title="גלילה לראש הדף" aria-label="גלילה לראש הדף">
+  <div class="scroll-dock" id="scroll-dock" role="group" hidden aria-label="ניווט מהיר בדף">
+    <button type="button" class="scroll-btn" id="scroll-top-btn" hidden title="גלילה לראש הדף" aria-label="גלילה לראש הדף">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
     </button>
-    <span class="scroll-dock-divider" id="scroll-dock-divider" aria-hidden="true"></span>
-    <button type="button" class="scroll-btn" id="scroll-bottom-btn" title="גלילה לתחתית הדף" aria-label="גלילה לתחתית הדף">
+    <span class="scroll-dock-divider" id="scroll-dock-divider" hidden aria-hidden="true"></span>
+    <button type="button" class="scroll-btn" id="scroll-bottom-btn" hidden title="גלילה לתחתית הדף" aria-label="גלילה לתחתית הדף">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
     </button>
   </div>
 
   <!-- Mobile Sticky Action Bar -->
   <div class="mobile-sticky-bar" aria-label="יצירת קשר מהירה">
-    <a id="mobile-call-btn" href="tel:0532120390" class="btn btn-navy">📞 חייגו עכשיו</a>
-    <a id="mobile-wa-btn" href="https://wa.me/972532120390" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp">💬 וואטסאפ</a>
+    <a id="mobile-call-btn" href="tel:0532120390" class="btn btn-navy">חייגו עכשיו</a>
+    <a id="mobile-wa-btn" href="https://wa.me/972532120390" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp">וואטסאפ</a>
     <button type="button" id="mobile-share-btn" class="btn btn-outline mobile-share-btn" aria-label="שתף את האתר" title="שתף את האתר">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
     </button>
   </div>
 
   <!-- Lightbox -->
-  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="תצוגת תמונה מוגדלת">
+  <div class="lightbox" id="lightbox" role="dialog" tabindex="-1" aria-modal="true" aria-label="תצוגת תמונה מוגדלת">
     <button type="button" class="lightbox-close" id="lightbox-close" aria-label="סגור">✕</button>
     <button type="button" class="lightbox-nav lightbox-prev" id="lightbox-prev" aria-label="תמונה קודמת">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
@@ -404,7 +406,7 @@
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
     </button>
     <div class="lightbox-content">
-      <img id="lightbox-img" src="" alt="">
+      <img id="lightbox-img" alt="">
       <div class="lightbox-caption">
         <h3 id="lightbox-title"></h3>
         <p id="lightbox-desc"></p>
@@ -413,7 +415,7 @@
   </div>
 
   <!-- Admin Login Modal -->
-  <div class="modal-backdrop" id="admin-login-modal" role="dialog" aria-modal="true" aria-label="התחברות לניהול האתר">
+  <div class="modal-backdrop" id="admin-login-modal" role="dialog" tabindex="-1" aria-modal="true" aria-label="התחברות לניהול האתר">
     <div class="modal-box">
       <div class="modal-header">
         <h3>🔐 כניסה לניהול האתר</h3>
@@ -433,7 +435,7 @@
   </div>
 
   <!-- Admin Studio Modal (Full CMS inside the site) -->
-  <div class="modal-backdrop" id="admin-studio-modal" role="dialog" aria-modal="true" aria-label="עורך תוכן האתר">
+  <div class="modal-backdrop" id="admin-studio-modal" role="dialog" tabindex="-1" aria-modal="true" aria-label="עורך תוכן האתר">
     <div class="modal-box modal-xl">
       <div class="modal-header">
         <h3>🛠️ מערכת ניהול חיה – HADAD-360</h3>
@@ -447,6 +449,7 @@
           <button type="button" class="admin-tab-btn" data-admin-tab="panel-trust">⭐ המלצות ושאלות</button>
           <button type="button" class="admin-tab-btn" data-admin-tab="panel-ai">✨ עוזר AI</button>
           <button type="button" class="admin-tab-btn" data-admin-tab="panel-design">🎨 עיצוב, תפריט והודעה</button>
+          <button type="button" class="admin-tab-btn" data-admin-tab="panel-layout">פריסה, קישורים וכיתובים</button>
           <button type="button" class="admin-tab-btn" data-admin-tab="panel-leads">📩 פניות לקוחות <span id="tab-leads-count" class="badge-pill" hidden>0</span></button>
           <button type="button" class="admin-tab-btn" data-admin-tab="panel-firebase">🔥 Firebase וקוד חי</button>
           <button type="button" class="admin-tab-btn" data-admin-tab="panel-json">🧬 JSON מלא</button>
@@ -455,7 +458,7 @@
         <!-- Projects Panel -->
         <div class="admin-panel active" id="panel-projects">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
-            <p style="margin:0;color:var(--text-muted);font-size:0.92rem;">כל התמונות כאן נכנסות אוטומטית גם לגלריה וגם למצגת המתחלפת בראש האתר.</p>
+            <p style="margin:0;color:var(--text-muted);font-size:0.92rem;">תמונות מעבודות שמוצגות באתר נכנסות לגלריה ולמצגת. שינויים בכרטיסייה זו יעלו לאתר רק אחרי לחיצה על כפתור הפרסום.</p>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <label class="btn btn-navy btn-sm">
                 📸 העלאת מספר תמונות יחד
@@ -594,7 +597,7 @@
           <div class="editor-card">
             <h4 style="margin:0 0 8px;">✨ הגדרות מנועי AI חינמיים (בלי מנוי)</h4>
             <p style="margin:0 0 14px;color:var(--text-muted);font-size:0.88rem;">
-              המערכת תומכת במספר מנועים חינמיים במקביל עם גיבוי אוטומטי. המפתחות נשמרים <strong>באזור פרטי ונעול בענן לאדמין בלבד</strong> ונטענים אוטומטית בכל מכשיר שתתחבר אליו (נמחקים מהמכשיר בהתנתקות).
+              המפתחות נשלחים לענן רק בלחיצה על כפתור השמירה כאן. השמירה אינה מוצפנת ברמת היישום; הגישה תלויה בחוקי Firestore בפועל. מומלץ להשתמש במפתחות מוגבלים ולהתנתק ממחשב משותף.
               הזנת מפתח חינמי מ-Google Gemini מאפשרת ל-AI <strong>לראות את תמונות העבודות</strong> ולתאר אותן לבד.
             </p>
             <div class="form-group">
@@ -706,6 +709,10 @@
           <div id="admin-design-editor"></div>
         </div>
 
+        <div class="admin-panel" id="panel-layout">
+          <div id="admin-layout-editor"></div>
+        </div>
+
         <!-- Firebase & Live Code Panel -->
         <div class="admin-panel" id="panel-firebase">
           <div id="admin-firebase-editor"></div>
@@ -720,9 +727,9 @@
         <div class="admin-panel" id="panel-backup">
           <div class="editor-card">
             <h4 style="margin:0 0 10px;">ייצוא, ייבוא ואתחול נתונים</h4>
-            <p style="color:var(--text-muted);font-size:0.92rem;">קובץ הגיבוי כולל את כל נתוני האתר, העבודות, התמונות, הפניות וכל מפתחות ה-API שהזנת (שמור את הקובץ במקום פרטי).</p>
+            <p style="color:var(--text-muted);font-size:0.92rem;">הגיבוי כולל את תוכן האתר, העבודות והתמונות הזמינות בהן. הוא אינו כולל פניות או מפתחות AI. שמרו את הקובץ במקום פרטי.</p>
             <div style="display:flex;gap:10px;flex-wrap:wrap;">
-              <button type="button" id="export-backup-btn" class="btn btn-navy btn-sm">📤 הורד גיבוי JSON מלא</button>
+              <button type="button" id="export-backup-btn" class="btn btn-navy btn-sm">📤 הורד גיבוי תוכן JSON</button>
               <label class="btn btn-outline btn-sm">
                 📥 ייבוא גיבוי JSON לענן
                 <input type="file" id="import-backup-file" accept=".json" hidden>
@@ -743,7 +750,7 @@
   </div>
 
   <!-- PWA Install Guide Modal -->
-  <div class="modal-backdrop" id="pwa-install-modal" role="dialog" aria-modal="true" aria-label="התקנת אפליקציית האתר">
+  <div class="modal-backdrop" id="pwa-install-modal" role="dialog" tabindex="-1" aria-modal="true" aria-label="התקנת אפליקציית האתר">
     <div class="modal-box">
       <div class="modal-header">
         <h3>📲 התקנת HADAD-360 כאפליקציה</h3>
@@ -757,7 +764,7 @@
   </div>
 
   <!-- Share Modal -->
-  <div class="modal-backdrop" id="share-modal" role="dialog" aria-modal="true" aria-label="שיתוף האתר">
+  <div class="modal-backdrop" id="share-modal" role="dialog" tabindex="-1" aria-modal="true" aria-label="שיתוף האתר">
     <div class="modal-box">
       <div class="modal-header">
         <h3>📤 שיתוף HADAD-360</h3>
@@ -774,7 +781,7 @@
           <button type="button" id="share-mail-owner-btn" class="btn btn-outline btn-xs" title="מלא את המייל של אבי">למייל של אבי</button>
         </div>
         <div class="share-grid">
-          <a id="share-wa-link" href="#" target="_blank" rel="noopener noreferrer" class="share-option-btn share-wa">💬 וואטסאפ</a>
+          <a id="share-wa-link" href="#" target="_blank" rel="noopener noreferrer" class="share-option-btn share-wa">וואטסאפ</a>
           <a id="share-tg-link" href="#" target="_blank" rel="noopener noreferrer" class="share-option-btn share-tg">✈️ טלגרם</a>
           <a id="share-fb-link" href="#" target="_blank" rel="noopener noreferrer" class="share-option-btn share-fb">📘 פייסבוק</a>
           <a id="share-mail-link" href="#" class="share-option-btn share-mail">✉️ שלח במייל</a>

@@ -1,91 +1,44 @@
-// גרסה 2.6 (Instant Auto-Update + Self-Healing + Auth-Safe)
-const CACHE_NAME = 'AviHadad-Site-v2.6';
-
-const CORE_ASSETS = [
-  './',
-  './index.html',
-  './manifest.json',
-  './styles.css',
-  './firebase-config.js',
-  './default-data.js',
-  './app.js',
-  './icon.svg'
-];
-
-// שליפה טרייה שעוקפת את מטמון ה-10 דקות של GitHub Pages (ETag validation)
-async function fetchFresh(url) {
-  const res = await fetch(url, {
-    method: 'GET',
-    cache: 'no-cache',
-    credentials: 'same-origin',
-    redirect: 'follow'
-  });
-
-  // הגנה לדפדפנים (כמו Firefox) במקרה של הפניה (redirect) בניווט
-  if (res.redirected && res.ok) {
-    return new Response(res.body, {
-      status: res.status,
-      statusText: res.statusText,
-      headers: res.headers
-    });
-  }
-  return res;
-}
+// HADAD-360 2.8: offline storefront. Do not cache contact, sign-in, or admin network requests.
+const scope = new URL(self.registration.scope);
+const prefix = `HADAD-360:${scope.pathname}:`;
+const cacheName = `${prefix}2.8`;
+const shell = ['./', './index.html', './styles.css', './manifest.json', './app.js', './default-data.js', './firebase-config.js',
+  './icon.svg', './icon.png', './icon-512.png', './1.jpg', './2.jpg', './3.jpg'];
+const localFiles = new Set(shell.map(path => new URL(path, scope).pathname));
 
 self.addEventListener('install', event => {
-  self.skipWaiting();
-  event.waitUntil(
-    caches.open(CACHE_NAME).then(cache =>
-      Promise.allSettled(
-        CORE_ASSETS.map(async asset => {
-          const res = await fetchFresh(asset);
-          if (res && res.ok) {
-            await cache.put(asset, res.clone());
-          }
-        })
-      )
-    )
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    try {
+      await cache.addAll(shell.map(path => new Request(new URL(path, scope), {cache: 'reload'})));
+    } catch (error) {
+      await caches.delete(cacheName);
+      throw error;
+    }
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys()
-      .then(names =>
-        Promise.all(names.filter(n => n !== CACHE_NAME).map(n => caches.delete(n)))
-      )
-      .then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    await Promise.all((await caches.keys()).filter(name => name.startsWith(prefix) && name !== cacheName)
+      .map(name => caches.delete(name)));
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener('fetch', event => {
-  if (event.request.method !== 'GET') return;
-
-  const url = new URL(event.request.url);
-
-  // לעולם לא נוגעים בחיבורי Firebase, Google Auth או שרתים חיצוניים
-  if (url.origin !== self.location.origin || url.pathname.includes('/__/')) {
-    return;
-  }
-
-  const accept = event.request.headers.get('accept') || '';
-  const isHtmlNav = event.request.mode === 'navigate' || accept.includes('text/html');
-
-  // קבצי קוד (HTML / CSS / JS / JSON): תמיד מאמתים מול השרת קודם, ורק באופליין חוזרים למטמון
-  event.respondWith(
-    fetchFresh(event.request.url)
-      .then(networkResponse => {
-        if (networkResponse && networkResponse.status === 200) {
-          const clone = networkResponse.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
-        }
-        return networkResponse;
-      })
-      .catch(async () => {
-        const cached = await caches.match(event.request);
-        if (cached) return cached;
-        if (isHtmlNav) return caches.match('./index.html');
-        return Response.error();
-      })
-  );
+  const {request} = event;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== scope.origin || !localFiles.has(url.pathname)) return;
+  const key = new URL(url.pathname, scope);
+  event.respondWith((async () => {
+    try {
+      const response = await fetch(request, {cache: 'no-cache'});
+      if (response.ok || response.status < 500) return response;
+    } catch { /* Offline or an unavailable connection: use the installed release. */ }
+    const cache = await caches.open(cacheName);
+    return (await cache.match(key)) || Response.error();
+  })());
 });
